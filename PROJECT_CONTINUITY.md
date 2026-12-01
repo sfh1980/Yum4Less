@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-01, cross-spawn pin)
+
+**This slice (on `master` after the no-flyer fast-forward):** `cross-spawn` is pinned to **7.1.2** so ESLint no longer installs 7.0.6. That version is the critical Windows batch-file advisory published 2026-12-01. It is a dev dependency. Dinner floors, `shopper_ranked`, classification, recipe sources, and nightly ingest behavior were not changed. `npm run audit:high` printed `high audit: no high or critical advisories.` The master verify job had failed on 7.0.6 and skipped tests, the build, e2e, and image publish. A pass is not more dinners.
+
 ## Resume (as of 2026-11-26, no-flyer grace)
 
 **This slice (branch `fix/no-flyer-grace`, not on yum4less.com):** When every source answers and none has a current or upcoming flyer, the night records `flyer-not-published` and still exits 0. `YUM4LESS_NO_FLYER_GRACE_NIGHTS` defaults to 2. The morning line is `Name: no flyer published last night (night N of 2, not counted as a failure).` After that it is `Name has had no flyer for N nights.` and Needs you. A failed, blocked, empty, or unexpected response still fails the night. The daytime retry still picks a chain with no fresh rows and still stops at the daily cap. When at least `YUM4LESS_EARLY_AD_SHARE` (default 0.5) of tonight's offers start in the future, the note says `Name posted next week's ad early; matched counts compared again once it starts.` and does not compare matched ingredients. A visible-row drop still says Needs you. No new table. No chain, ZIP, state, or city exception. Dinner floors, `shopper_ranked`, classification, and recipe sources were not changed. `npm test` **1634/1634**. Integration **79/79** after `test:integration:reset`, and **79/79** again. Typecheck and lint passed. `npm run build` kept `/` as `ƒ`. `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. A pass is not more dinners.
@@ -392,6 +396,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-01 — Pin cross-spawn to 7.1.2
+
+**Theme:** Master verify failed on a critical advisory published the same day, so tests, e2e, and image publish never started.
+
+**Shipped:** `package.json` overrides `cross-spawn` to 7.1.2. The lockfile installs that version for ESLint. `npm run audit:high` passes.
+
+**Limits:** Dev dependency only. The picomatch exception still expires 2026-12-15. Dinner floors, `shopper_ranked`, classification, and recipe sources were not changed. A pass is not more dinners.
+
+**Evidence:** `npm ls cross-spawn` shows `7.1.2 overridden` under `eslint@9.39.4`. `npm run audit:high` exit 0: `high audit: no high or critical advisories.` `npm audit --omit=dev` had no high or critical issue. Typecheck, lint, unit tests, integration, build, and e2e were not re-run for this pin.
 
 ### 2026-11-26 — No flyer is a reason, and an early next-week ad does not trip the matched-count line
 
@@ -3728,6 +3742,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-01 | **cross-spawn stays on the patched 7.1 line.** ESLint was installing 7.0.6, which is inside GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01). The override is 7.1.2. The picomatch exception does not cover this advisory. | **Active** |
 | 2026-11-26 | **A proved no-flyer night is a reason, not a failed night, for a limited streak.** Every source must answer normally and offer no current or upcoming flyer. The night records `flyer-not-published` and exits 0. `YUM4LESS_NO_FLYER_GRACE_NIGHTS` defaults to 2. The morning line does not say Needs you until the streak is longer. A failed, timed-out, blocked, or unexpected response still fails the night. The daytime retry is unchanged. The owner approved this one quieter case. No chain, ZIP, state, or city exception. | **Active** |
 | 2026-11-26 | **An early next-week ad does not compare matched ingredients.** When the share of tonight's offers with a future start is at least `YUM4LESS_EARLY_AD_SHARE` (default 0.5), the morning note says the ad was posted early and compares matched counts again once it starts. A visible-row drop still says Needs you. A real miss detail still wins over the early-ad mark. | **Active** |
 | 2026-11-23 | **Grocery-file pins live in `osm_grocery_places`, not `stores`.** Nightly map-catalog, weekly-ad admission, aliases, and the morning note walk `stores`. Tens of thousands of extra store rows would slow those walks and could change who is admitted. Search reads the new table beside the catalog and skips an id that is already saved. The loader is hand-run. A place missing twice is marked closed. No prices, no market activation, and ZIP adds stay paused. | **Active** |
@@ -3927,6 +3942,7 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm run audit:high` (cross-spawn pin) | 2026-12-01 | **Exit 0.** `cross-spawn@7.1.2` overridden under `eslint@9.39.4`. Prints `high audit: no high or critical advisories.` |
 | `npm test` (no-flyer grace) | 2026-11-26 | **1634/1634** pass (279 files). |
 | `npm run typecheck` (same slice) | 2026-11-26 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-11-26 | **Pass** (exit 0) |
