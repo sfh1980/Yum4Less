@@ -42,7 +42,7 @@ jobs:
             JSON.stringify(entry.via ?? '').includes('GHSA-fc5q-39xc-vjpf')
           );
           if (picomatch.length > 0) {
-            console.log('::warning::GHSA-fc5q-39xc-vjpf (picomatch) is excepted by scripts/audit-high-gate.mjs through 2026-12-15. Check for a patched picomatch and remove the exception when one exists.');
+            console.log('::warning::GHSA-fc5q-39xc-vjpf (picomatch) is present. npm run audit:high fails every high or critical advisory, and this one has no exception.');
           }
           NODE
 
