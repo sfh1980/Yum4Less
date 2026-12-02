@@ -16,6 +16,14 @@
     <tag k="shop" v="greengrocer"/>
     <tag k="name" v="Fixture Greens"/>
   </node>
+  <node id="10" lat="37.6098" lon="-77.3752" version="1" timestamp="2024-06-01T00:00:00Z" changeset="1" uid="1" user="fixture">
+    <tag k="shop" v="grocery"/>
+    <tag k="name" v="Fixture Grocery"/>
+  </node>
+  <node id="11" lat="37.6099" lon="-77.3753" version="1" timestamp="2024-06-01T00:00:00Z" changeset="1" uid="1" user="fixture">
+    <tag k="shop" v="variety_store"/>
+    <tag k="name" v="Fixture Variety"/>
+  </node>
   <node id="5" lat="37.6089" lon="-77.3743" version="1" timestamp="2024-06-01T00:00:00Z" changeset="1" uid="1" user="fixture">
     <tag k="shop" v="butcher"/>
     <tag k="name" v="Fixture Butcher"/>

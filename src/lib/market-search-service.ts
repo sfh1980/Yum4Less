@@ -13,6 +13,7 @@ import {
   getProviderRolloutForCatalogStore,
   listResolvedProviderRollout,
   resolveProviderRolloutForCatalogStore,
+  shopperRolloutNoteForStore,
   type StoreChain,
 } from "@/lib/provider-rollout";
 import { inferShopperBannerDisplayName } from "@/lib/chain-rollout-policy";
@@ -81,7 +82,7 @@ import {
 } from "@/lib/market-store-catalog-merge";
 import { isNonLiveOsmCatalogIdentity } from "@/lib/osm-food-retail-discovery";
 import {
-  loadOsmGroceryPlacesNear,
+  readOsmGroceryPlacesNear,
   mergeOsmGroceryPlaces,
 } from "@/lib/osm-grocery-places";
 import { shouldUseMapSearchOsmFixture } from "@/lib/map-search-osm-cache";
@@ -260,13 +261,20 @@ export async function getMarketSearchExperience(
     storeIdentityEnv,
   );
 
+  const osmGroceryPlaces = await readOsmGroceryPlacesNear({
+    latitude: location.latitude,
+    longitude: location.longitude,
+    radiusMiles,
+  });
+  if (osmGroceryPlaces.hiddenIds.length > 0) {
+    const hiddenOsmIds = new Set(osmGroceryPlaces.hiddenIds);
+    mergedCatalogStores = mergedCatalogStores.filter(
+      (store) => !hiddenOsmIds.has(store.id),
+    );
+  }
   mergedCatalogStores = mergeOsmGroceryPlaces(
     mergedCatalogStores,
-    await loadOsmGroceryPlacesNear({
-      latitude: location.latitude,
-      longitude: location.longitude,
-      radiusMiles,
-    }),
+    osmGroceryPlaces.places,
   );
 
   let nearbyStores = buildNearbyStoresForSearch(
@@ -454,7 +462,7 @@ export function buildNearbyStoresForSearch(
         chainLabel: inferShopperBannerDisplayName(store.name) ?? rollout.label,
         rolloutStatus: rollout.status,
         recommendationEnabled: rollout.recommendationEnabled,
-        rolloutNote: rollout.note,
+        rolloutNote: shopperRolloutNoteForStore(store.name, rollout),
         matchedIngredientCount,
         totalTrackedIngredientCount: recipeIngredientIds.length,
         pricingSourceKind,

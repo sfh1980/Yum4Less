@@ -1,6 +1,9 @@
+import { inferStoreChainFromName } from "@/lib/chain-rollout-policy";
 import { fixtureOsmFoodRetailStores23111 } from "@/lib/fixtures/osm-food-retail.fixtures";
 import { shouldSkipFuelLocation } from "@/lib/ingest/fuel-location";
 import { logServerError } from "@/lib/server-log";
+import { getWeeklyAdChainConfig } from "@/lib/weekly-ad-ingestion/weekly-ad-chain-config";
+import { isWeeklyAdChain } from "@/lib/weekly-ad-ingestion/weekly-ad-chain-registry";
 
 export type OsmDiscoveredFoodRetailStore = {
   osmType: "node" | "way";
@@ -85,18 +88,24 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * OSM `shop=*` values Yum4Less treats as grocery-related map context.
- * Excludes department_store, variety_store, general, kiosk, etc. (Marshalls, Kohl's, Five Below).
+ * OSM `shop=*` values that are a grocery or a small grocer on their own.
+ * Other shop values stay only when the name or brand matches a weekly-ad adapter.
  */
 export const GROCERY_OSM_SHOP_TAG_ALLOWLIST = [
   "supermarket",
+  "grocery",
   "greengrocer",
+  "wholesale",
+] as const;
+
+/** Single-category food shops. Dropped unless a weekly-ad adapter chain matches. */
+export const SINGLE_CATEGORY_FOOD_SHOP_TAGS = [
   "bakery",
   "butcher",
   "seafood",
   "deli",
-  "convenience",
-  "wholesale",
+  "confectionery",
+  "pastry",
 ] as const;
 
 export type GroceryOsmShopTag = (typeof GROCERY_OSM_SHOP_TAG_ALLOWLIST)[number];
@@ -107,7 +116,7 @@ export function isAllowedGroceryOsmShopTag(shopTag: string): shopTag is GroceryO
   return GROCERY_OSM_SHOP_TAG_SET.has(shopTag.trim());
 }
 
-/** Target grocery is often `shop=department_store`; do not keep Marshalls/Kohl's. */
+/** Target grocery is often `shop=department_store`; do not keep optical, pharmacy, or cafe. */
 export function isTargetGroceryBannerName(name: string): boolean {
   const normalized = name.trim().toLowerCase();
   if (!normalized.includes("target")) {
@@ -127,11 +136,79 @@ export function isTargetGroceryBannerName(name: string): boolean {
   );
 }
 
-export function shouldKeepOsmFoodRetailShop(shopTag: string, name: string): boolean {
-  if (isAllowedGroceryOsmShopTag(shopTag)) {
-    return true;
+export type GroceryMapPinDecision = "keep" | "convenience" | "fuel" | "single-category" | "other";
+
+/**
+ * A name or OSM brand matches a chain that already has a weekly-ad adapter.
+ * Names come from the existing chain inference, not a new store list.
+ * Target Optical / pharmacy / cafe stay out, same as the old Target check.
+ */
+export function nameMatchesWeeklyAdAdapter(value: string | null | undefined): boolean {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) {
+    return false;
   }
-  return shopTag.trim() === "department_store" && isTargetGroceryBannerName(name);
+  const chain = inferStoreChainFromName(trimmed);
+  if (!isWeeklyAdChain(chain)) {
+    return false;
+  }
+  if (chain === "target" && !isTargetGroceryBannerName(trimmed)) {
+    return false;
+  }
+  return getWeeklyAdChainConfig(chain) !== undefined;
+}
+
+/**
+ * One keep rule for the grocery-file loader, Overpass discovery, and map read.
+ * Fuel never stays. Convenience stays only when rule 3 matches a weekly-ad chain.
+ */
+export function classifyGroceryMapPin(input: {
+  shopTag?: string | null;
+  name?: string | null;
+  brand?: string | null;
+  amenity?: string | null;
+}): GroceryMapPinDecision {
+  const shop = input.shopTag?.trim().toLowerCase() ?? "";
+  const amenity = input.amenity?.trim().toLowerCase() ?? "";
+  if (
+    shouldSkipFuelLocation({
+      osmShop: shop,
+      osmAmenity: amenity,
+      name: input.name,
+    })
+  ) {
+    return "fuel";
+  }
+  if (isAllowedGroceryOsmShopTag(shop)) {
+    return "keep";
+  }
+  if (nameMatchesWeeklyAdAdapter(input.name) || nameMatchesWeeklyAdAdapter(input.brand)) {
+    return "keep";
+  }
+  if (shop === "convenience" || amenity === "convenience") {
+    return "convenience";
+  }
+  if ((SINGLE_CATEGORY_FOOD_SHOP_TAGS as readonly string[]).includes(shop)) {
+    return "single-category";
+  }
+  return "other";
+}
+
+export function shouldKeepGroceryMapPin(input: {
+  shopTag?: string | null;
+  name?: string | null;
+  brand?: string | null;
+  amenity?: string | null;
+}): boolean {
+  return classifyGroceryMapPin(input) === "keep";
+}
+
+export function shouldKeepOsmFoodRetailShop(
+  shopTag: string,
+  name: string,
+  brand?: string,
+): boolean {
+  return shouldKeepGroceryMapPin({ shopTag, name, brand });
 }
 
 const FOOD_RETAIL_SHOP_TAGS = GROCERY_OSM_SHOP_TAG_ALLOWLIST.join("|");
@@ -270,7 +347,7 @@ function filterFixtureStoresByRadius(input: {
 
   return fixtureOsmFoodRetailStores23111.filter(
     (store) =>
-      isAllowedGroceryOsmShopTag(store.shopTag) &&
+      shouldKeepGroceryMapPin({ shopTag: store.shopTag, name: store.name }) &&
       getDistanceMiles(
         input.latitude,
         input.longitude,
@@ -370,10 +447,12 @@ function buildOverpassQuery(input: {
     (
       node["shop"~"${FOOD_RETAIL_SHOP_TAGS}"](around:${radiusMeters},${latitude},${longitude});
       way["shop"~"${FOOD_RETAIL_SHOP_TAGS}"](around:${radiusMeters},${latitude},${longitude});
-      node["shop"="department_store"]["name"~"Target",i](around:${radiusMeters},${latitude},${longitude});
-      way["shop"="department_store"]["name"~"Target",i](around:${radiusMeters},${latitude},${longitude});
-      node["shop"="department_store"]["brand"~"Target",i](around:${radiusMeters},${latitude},${longitude});
-      way["shop"="department_store"]["brand"~"Target",i](around:${radiusMeters},${latitude},${longitude});
+      node["shop"="department_store"](around:${radiusMeters},${latitude},${longitude});
+      way["shop"="department_store"](around:${radiusMeters},${latitude},${longitude});
+      node["shop"="variety_store"](around:${radiusMeters},${latitude},${longitude});
+      way["shop"="variety_store"](around:${radiusMeters},${latitude},${longitude});
+      node["shop"="convenience"](around:${radiusMeters},${latitude},${longitude});
+      way["shop"="convenience"](around:${radiusMeters},${latitude},${longitude});
     );
     out center tags;
   `.trim();
@@ -485,7 +564,16 @@ export function parseOverpassElements(payload: OverpassResponse): OsmDiscoveredF
       continue;
     }
 
-    if (!name || !shopTag || !shouldKeepOsmFoodRetailShop(shopTag, name)) {
+    if (
+      !name ||
+      !shopTag ||
+      !shouldKeepGroceryMapPin({
+        shopTag,
+        name: tags.name,
+        brand: tags.brand ?? name,
+        amenity: tags.amenity,
+      })
+    ) {
       continue;
     }
 

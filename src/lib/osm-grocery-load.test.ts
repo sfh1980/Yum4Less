@@ -29,6 +29,26 @@ const FIXTURE = `<?xml version="1.0"?>
     <tag k="shop" v="department_store"/>
     <tag k="name" v="Target"/>
   </node>
+  <node id="880112" lat="35.3212" lon="-80.8412" timestamp="2026-11-01T00:00:00Z">
+    <tag k="shop" v="grocery"/>
+    <tag k="name" v="Fixture Small Grocer"/>
+  </node>
+  <node id="880113" lat="35.3213" lon="-80.8413" timestamp="2026-11-01T00:00:00Z">
+    <tag k="shop" v="greengrocer"/>
+    <tag k="name" v="Fixture Greens"/>
+  </node>
+  <node id="880114" lat="35.3214" lon="-80.8414" timestamp="2026-11-01T00:00:00Z">
+    <tag k="shop" v="wholesale"/>
+    <tag k="name" v="Fixture Wholesale"/>
+  </node>
+  <node id="880115" lat="35.3215" lon="-80.8415" timestamp="2026-11-01T00:00:00Z">
+    <tag k="shop" v="variety_store"/>
+    <tag k="name" v="Dollar General"/>
+  </node>
+  <node id="880116" lat="35.3216" lon="-80.8416" timestamp="2026-11-01T00:00:00Z">
+    <tag k="shop" v="variety_store"/>
+    <tag k="name" v="Five Below"/>
+  </node>
   <node id="880110" lat="35.3200" lon="-80.8400" timestamp="2026-11-01T00:00:00Z"/>
   <node id="880111" lat="35.3204" lon="-80.8404" timestamp="2026-11-01T00:00:00Z"/>
   <way id="880201" timestamp="2026-11-01T00:00:00Z">
@@ -41,16 +61,21 @@ const FIXTURE = `<?xml version="1.0"?>
 `;
 
 describe("osm grocery file filter", () => {
-  it("keeps grocery and Target, and never keeps convenience or fuel", () => {
+  it("keeps grocery shops and weekly-ad chains, and drops single-category shops", () => {
     const extract = parseOsmXml(FIXTURE, new Date("2026-11-01T00:00:00Z"));
     expect(extract.places.map((place) => place.name).sort()).toEqual([
-      "Fixture Bakery",
+      "Dollar General",
+      "Fixture Greens",
       "Fixture Grocery",
+      "Fixture Small Grocer",
+      "Fixture Wholesale",
       "Target",
     ]);
     expect(extract.counts.skippedConvenience).toBe(1);
     expect(extract.counts.skippedFuel).toBe(1);
-    expect(extract.counts.skippedOther).toBe(1);
+    expect(extract.counts.skippedSingleCategory).toBe(1);
+    expect(extract.counts.skippedOther).toBe(2);
+    expect(extract.counts.kept).toBe(6);
     expect(extract.fileTimestamp.toISOString()).toBe("2026-11-01T00:00:00.000Z");
     expect(explainOsmGrocerySkip({
       tags: { shop: "convenience" },

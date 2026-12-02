@@ -209,8 +209,73 @@ describe("flipp-weekly-ad-feed", () => {
 
     expect(search.provedEmpty).toBe(true);
     expect(search.requestFailed).toBe(false);
+    expect(search.detail?.itemsTotal).toBe(0);
+    expect(search.detail?.itemsForMerchant).toBe(0);
     expect(flyers.provedEmpty).toBe(true);
     expect(flyers.requestFailed).toBe(false);
+    expect(flyers.detail).toMatchObject({
+      flyersTotal: 1,
+      flyersForMerchant: 0,
+      flyersSelected: 0,
+      lookupsTried: 0,
+      lookupsFailed: 0,
+    });
+  });
+
+  it("counts other merchants and a failed flyer lookup without throwing", async () => {
+    const search = await readFlippMerchantSearch({
+      zipCode: "23005",
+      merchantName: "Walmart",
+      fetchImpl: async () =>
+        ({
+          ok: true,
+          json: async () => ({
+            items: [
+              { merchant_name: "Target", name: "Bananas", current_price: 0.5 },
+              { merchant_name: "Lidl", name: "Milk", current_price: 2 },
+              { merchant_name: "Target", name: "Bread", current_price: 1 },
+            ],
+          }),
+        }) as Response,
+    });
+    expect(search.offers).toEqual([]);
+    expect(search.provedEmpty).toBe(true);
+    expect(search.detail).toMatchObject({
+      itemsTotal: 3,
+      itemsForMerchant: 0,
+      merchantNamesSeen: ["Target", "Lidl"],
+      merchantNamesTruncated: false,
+    });
+
+    const flyers = await readFlippMerchantFlyers({
+      zipCode: "23005",
+      merchantName: "Walmart",
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href.includes("/flipp/flyers")) {
+          return {
+            ok: true,
+            json: async () => ({
+              flyers: [
+                { id: 1, merchant: "Target" },
+                { id: 2, merchant: "Walmart", categories: ["Grocery"] },
+              ],
+            }),
+          } as Response;
+        }
+        return { ok: false, status: 503 } as Response;
+      },
+    });
+    expect(flyers.offers).toEqual([]);
+    expect(flyers.requestFailed).toBe(true);
+    expect(flyers.provedEmpty).toBe(false);
+    expect(flyers.detail).toMatchObject({
+      flyersTotal: 2,
+      flyersForMerchant: 1,
+      flyersSelected: 1,
+      lookupsTried: 1,
+      lookupsFailed: 1,
+    });
   });
 
   it("throws on an HTTP failure and flags an unexpected body", async () => {

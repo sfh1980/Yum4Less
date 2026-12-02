@@ -2,6 +2,7 @@ import { getDbPool } from "@/lib/db";
 import { boundingBoxForRadiusMiles, getDistanceMiles } from "@/lib/geo-distance";
 import type { CatalogStore, StoreKind } from "@/lib/market-catalog-types";
 import { OSM_EXTRACT_SOURCE } from "@/lib/osm-grocery-file";
+import { shouldKeepGroceryMapPin } from "@/lib/osm-food-retail-discovery";
 import { logServerError } from "@/lib/server-log";
 
 type OsmGroceryPlaceRow = {
@@ -12,8 +13,15 @@ type OsmGroceryPlaceRow = {
   state: string;
   latitude: string;
   longitude: string;
+  shop_tag: string;
   source_name: string;
   file_timestamp: Date | null;
+};
+
+export type OsmGroceryPlaceRead = {
+  places: CatalogStore[];
+  /** Rows already stored that fail the keep rule. Same ids in `stores` stay off the map. */
+  hiddenIds: string[];
 };
 
 /**
@@ -21,11 +29,11 @@ type OsmGroceryPlaceRow = {
  * A missing table, or a database that is down, returns no pins so store
  * search still uses the saved catalog. Overpass is not called.
  */
-export async function loadOsmGroceryPlacesNear(input: {
+export async function readOsmGroceryPlacesNear(input: {
   latitude: number;
   longitude: number;
   radiusMiles: number;
-}): Promise<CatalogStore[]> {
+}): Promise<OsmGroceryPlaceRead> {
   try {
     const box = boundingBoxForRadiusMiles(
       input.latitude,
@@ -34,7 +42,7 @@ export async function loadOsmGroceryPlacesNear(input: {
     );
     const result = await getDbPool().query<OsmGroceryPlaceRow>(
       `
-        select id, name, kind, city, state, latitude, longitude, source_name, file_timestamp
+        select id, name, kind, city, state, latitude, longitude, shop_tag, source_name, file_timestamp
         from osm_grocery_places
         where closed_at is null
           and source_name = $5
@@ -49,31 +57,47 @@ export async function loadOsmGroceryPlacesNear(input: {
         OSM_EXTRACT_SOURCE,
       ],
     );
-    return result.rows
-      .map((row) => ({
+    const places: CatalogStore[] = [];
+    const hiddenIds: string[] = [];
+    for (const row of result.rows) {
+      const latitude = Number(row.latitude);
+      const longitude = Number(row.longitude);
+      if (
+        getDistanceMiles(input.latitude, input.longitude, latitude, longitude) >
+        input.radiusMiles
+      ) {
+        continue;
+      }
+      if (!shouldKeepGroceryMapPin({ shopTag: row.shop_tag, name: row.name })) {
+        hiddenIds.push(row.id);
+        continue;
+      }
+      places.push({
         id: row.id,
         name: row.name,
         kind: row.kind,
         city: row.city,
         state: row.state,
-        latitude: Number(row.latitude),
-        longitude: Number(row.longitude),
+        latitude,
+        longitude,
         sourceName: row.source_name,
         sourceStoreId: row.id,
-      }))
-      .filter(
-        (place) =>
-          getDistanceMiles(
-            input.latitude,
-            input.longitude,
-            place.latitude,
-            place.longitude,
-          ) <= input.radiusMiles,
-      );
+      });
+    }
+    return { places, hiddenIds };
   } catch (error) {
     logServerError("osm-grocery-places.search", error);
-    return [];
+    return { places: [], hiddenIds: [] };
   }
+}
+
+export async function loadOsmGroceryPlacesNear(input: {
+  latitude: number;
+  longitude: number;
+  radiusMiles: number;
+}): Promise<CatalogStore[]> {
+  const read = await readOsmGroceryPlacesNear(input);
+  return read.places;
 }
 
 export function mergeOsmGroceryPlaces(

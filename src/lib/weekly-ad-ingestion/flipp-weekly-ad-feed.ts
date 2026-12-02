@@ -83,11 +83,57 @@ export async function fetchFlippWeeklyAdOffers(input: {
  * An HTTP error, timeout, or invalid JSON is not returned here — those throw,
  * unless the call was one of the lookups that already swallow a failure.
  */
+/**
+ * Counts from one Flipp read. Missing on older callers and test doubles.
+ * Merchant names are filled only when zero items matched this merchant.
+ */
+export type FlippReadDetail = {
+  itemsTotal?: number;
+  itemsForMerchant?: number;
+  merchantNamesSeen?: string[];
+  merchantNamesTruncated?: boolean;
+  flyersTotal?: number;
+  flyersForMerchant?: number;
+  flyersSelected?: number;
+  lookupsTried?: number;
+  lookupsFailed?: number;
+  searchesTried?: number;
+  searchesFailed?: number;
+  itemsKept?: number;
+};
+
 export type FlippOfferRead = {
   offers: WeeklyAdRawOffer[];
   provedEmpty: boolean;
   requestFailed: boolean;
+  detail?: FlippReadDetail;
 };
+
+const MERCHANT_NAMES_SHOWN = 5;
+
+function distinctMerchantNames(items: FlippWeeklyAdItem[]): {
+  names: string[];
+  truncated: boolean;
+} {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const item of items) {
+    const name = item.merchant_name?.trim();
+    if (!name) {
+      continue;
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (names.length >= MERCHANT_NAMES_SHOWN) {
+      return { names, truncated: true };
+    }
+    names.push(name);
+  }
+  return { names, truncated: false };
+}
 
 export async function fetchFlippSearchOffersForMerchant(input: {
   zipCode: string;
@@ -169,23 +215,48 @@ export async function readFlippMerchantFlyers(input: {
   }
   const list = flippFlyerList(read.value);
   if (!list.expected) {
-    return { offers: [], provedEmpty: false, requestFailed: true };
+    return {
+      offers: [],
+      provedEmpty: false,
+      requestFailed: true,
+      detail: {
+        flyersTotal: 0,
+        flyersForMerchant: 0,
+        flyersSelected: 0,
+        lookupsTried: 0,
+        lookupsFailed: 0,
+      },
+    };
   }
 
   const merchantFlyers = list.flyers.filter(
     (flyer) => flyer.merchant?.toLowerCase() === input.merchantName.toLowerCase(),
   );
+  const selectedFlyers = selectFlyersForWeeklyAdPersist(merchantFlyers);
   if (merchantFlyers.length === 0) {
-    return { offers: [], provedEmpty: true, requestFailed: false };
+    return {
+      offers: [],
+      provedEmpty: true,
+      requestFailed: false,
+      detail: {
+        flyersTotal: list.flyers.length,
+        flyersForMerchant: 0,
+        flyersSelected: 0,
+        lookupsTried: 0,
+        lookupsFailed: 0,
+      },
+    };
   }
 
-  const selectedFlyers = selectFlyersForWeeklyAdPersist(merchantFlyers);
   const merged: WeeklyAdRawOffer[] = [];
   let requestFailed = false;
+  let lookupsTried = 0;
+  let lookupsFailed = 0;
   for (const flyer of selectedFlyers) {
     if (typeof flyer.id !== "number") {
       continue;
     }
+    lookupsTried += 1;
 
     const payload = await readFlippJson<unknown>(
       buildFlippWeeklyAdSearchUrl({
@@ -198,11 +269,13 @@ export async function readFlippMerchantFlyers(input: {
     );
     if (payload.kind === "failed") {
       requestFailed = true;
+      lookupsFailed += 1;
       continue;
     }
     const items = flippSearchItems(payload.value);
     if (!items.expected) {
       requestFailed = true;
+      lookupsFailed += 1;
       continue;
     }
     appendUniqueFlippOffers(
@@ -211,7 +284,18 @@ export async function readFlippMerchantFlyers(input: {
     );
   }
 
-  return { offers: merged, provedEmpty: false, requestFailed };
+  return {
+    offers: merged,
+    provedEmpty: false,
+    requestFailed,
+    detail: {
+      flyersTotal: list.flyers.length,
+      flyersForMerchant: merchantFlyers.length,
+      flyersSelected: selectedFlyers.length,
+      lookupsTried,
+      lookupsFailed,
+    },
+  };
 }
 
 const NON_GROCERY_FLYER_DEPARTMENT =
@@ -272,6 +356,7 @@ export async function readFlippSupplementalSearches(input: {
   const fetchImpl = input.fetchImpl ?? fetch;
   const merged: WeeklyAdRawOffer[] = [];
   let requestFailed = false;
+  let searchesFailed = 0;
 
   for (const searchTerm of input.searchTerms) {
     const payload = await readFlippJson<unknown>(
@@ -285,11 +370,13 @@ export async function readFlippSupplementalSearches(input: {
     );
     if (payload.kind === "failed") {
       requestFailed = true;
+      searchesFailed += 1;
       continue;
     }
     const items = flippSearchItems(payload.value);
     if (!items.expected) {
       requestFailed = true;
+      searchesFailed += 1;
       continue;
     }
     appendUniqueFlippOffers(
@@ -304,6 +391,11 @@ export async function readFlippSupplementalSearches(input: {
     offers: merged,
     provedEmpty: !requestFailed && merged.length === 0,
     requestFailed,
+    detail: {
+      searchesTried: input.searchTerms.length,
+      searchesFailed,
+      itemsKept: merged.length,
+    },
   };
 }
 
@@ -343,16 +435,31 @@ export function flippFlyerList(payload: unknown): {
 function flippSearchRead(payload: unknown, merchantName: string): FlippOfferRead {
   const parsed = flippSearchItems(payload);
   if (!parsed.expected) {
-    return { offers: [], provedEmpty: false, requestFailed: true };
+    return {
+      offers: [],
+      provedEmpty: false,
+      requestFailed: true,
+      detail: { itemsTotal: 0, itemsForMerchant: 0, merchantNamesSeen: [] },
+    };
   }
   const normalizedMerchant = merchantName.toLowerCase();
   const merchantItems = parsed.items.filter((item) =>
     item.merchant_name?.toLowerCase().includes(normalizedMerchant),
   );
+  const seen =
+    merchantItems.length === 0
+      ? distinctMerchantNames(parsed.items)
+      : { names: [], truncated: false };
   return {
     offers: parseFlippWeeklyAdItemsForMerchant(parsed.items, merchantName),
     provedEmpty: merchantItems.length === 0,
     requestFailed: false,
+    detail: {
+      itemsTotal: parsed.items.length,
+      itemsForMerchant: merchantItems.length,
+      merchantNamesSeen: seen.names,
+      merchantNamesTruncated: seen.truncated,
+    },
   };
 }
 

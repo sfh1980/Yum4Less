@@ -101,10 +101,13 @@ describe("osm food retail discovery", () => {
 
   it("exports a grocery-only shop tag allowlist without general retail tags", () => {
     expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).toContain("supermarket");
+    expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).toContain("grocery");
+    expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).not.toContain("bakery");
     expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).not.toContain("department_store");
     expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).not.toContain("variety_store");
     expect(GROCERY_OSM_SHOP_TAG_ALLOWLIST).not.toContain("general");
     expect(isAllowedGroceryOsmShopTag("supermarket")).toBe(true);
+    expect(isAllowedGroceryOsmShopTag("grocery")).toBe(true);
     expect(isAllowedGroceryOsmShopTag("department_store")).toBe(false);
     expect(isAllowedGroceryOsmShopTag("variety_store")).toBe(false);
   });
@@ -138,7 +141,7 @@ describe("osm food retail discovery", () => {
     expect(stores.map((store) => store.osmId)).toEqual([810003]);
   });
 
-  it("parseOverpassElements drops non-grocery shop tags like department_store and variety_store", () => {
+  it("keeps grocery shops and weekly-ad chains, and drops other department and variety stores", () => {
     const stores = parseOverpassElements({
       elements: [
         {
@@ -191,10 +194,18 @@ describe("osm food retail discovery", () => {
       ],
     });
 
-    expect(stores.map((store) => store.name)).toEqual(["Food Lion", "Wawa", "Target"]);
+    expect(stores.map((store) => store.name)).toEqual(["Food Lion", "Target"]);
     expect(stores.find((store) => store.name === "Target")?.kind).toBe("big-box");
     expect(shouldKeepOsmFoodRetailShop("department_store", "Target")).toBe(true);
     expect(shouldKeepOsmFoodRetailShop("department_store", "Marshalls")).toBe(false);
+    expect(shouldKeepOsmFoodRetailShop("variety_store", "Dollar General")).toBe(true);
+    expect(shouldKeepOsmFoodRetailShop("variety_store", "Five Below")).toBe(false);
+    expect(shouldKeepOsmFoodRetailShop("bakery", "Cosmic Cookies Bakey")).toBe(false);
+    expect(shouldKeepOsmFoodRetailShop("convenience", "Wawa")).toBe(false);
+    expect(shouldKeepOsmFoodRetailShop("supermarket", "Fixture Market")).toBe(true);
+    expect(shouldKeepOsmFoodRetailShop("grocery", "Fixture Small Grocer")).toBe(true);
+    expect(shouldKeepOsmFoodRetailShop("greengrocer", "Fixture Greens")).toBe(true);
+    expect(shouldKeepOsmFoodRetailShop("wholesale", "Fixture Wholesale")).toBe(true);
     expect(isTargetGroceryBannerName("Target Optical")).toBe(false);
   });
 
@@ -337,12 +348,20 @@ describe("osm food retail discovery", () => {
           id: 800010,
           lat: 37.61,
           lon: -77.33,
+          tags: { name: "Neighborhood Market", shop: "grocery" },
+        },
+        {
+          type: "node",
+          id: 800011,
+          lat: 37.62,
+          lon: -77.34,
           tags: { name: "7-Eleven", shop: "convenience" },
         },
       ],
     });
 
     expect(stores).toHaveLength(1);
+    expect(stores.map((store) => store.name)).toEqual(["Neighborhood Market"]);
     expect(stores[0]?.city).toBe("");
     expect(stores[0]?.state).toBe("");
   });

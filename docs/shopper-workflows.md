@@ -347,7 +347,7 @@ FAQ (`/faq`, `/faq/[slug]`) and `/terms`: circle `?` and legal links. Client Bac
 
 ```
 Is the pin a recognized grocery / club / dollar banner in radius after Find?
-├─ NO  → Expected. Convenience, bakery, pharmacy, and most independents are omitted.
+├─ NO  → Expected. Single-category food shops (bakery, butcher, seafood, deli), plain convenience, pharmacy, and most independents are omitted. A non-grocery shop stays only when its chain has a weekly-ad adapter (for example Target or Dollar General).
 └─ YES → In picker after catalog vs OSM dedupe?
     ├─ NO  → Widen radius, move ZIP pin, or wait for ingest / OSM gap-fill.
     └─ YES → Dinner totals on that pin?

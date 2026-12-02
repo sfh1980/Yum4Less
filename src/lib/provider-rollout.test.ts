@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildNearbyStoresForSearch } from "@/lib/market-search-service";
+import { zip23111MechanicsvilleLocation } from "@/lib/recommendation-service-ranking.fixture";
 import {
   getProviderRolloutForCatalogStore,
   getProviderRolloutForStore,
@@ -6,6 +8,7 @@ import {
   resolveProviderRolloutForCatalogStore,
   resolveProviderRolloutForStore,
   listResolvedProviderRollout,
+  shopperRolloutNoteForStore,
 } from "@/lib/provider-rollout";
 
 describe("provider rollout", () => {
@@ -32,6 +35,33 @@ describe("provider rollout", () => {
   it("maps Kroger-family banner names to the Kroger rollout", () => {
     expect(getProviderRolloutForStore("Harris Teeter").chain).toBe("kroger");
     expect(getProviderRolloutForStore("Ralphs").chain).toBe("kroger");
+  });
+
+  it("starts a Harris Teeter store note with Harris Teeter", () => {
+    const rollout = getProviderRolloutForStore("Harris Teeter");
+    expect(shopperRolloutNoteForStore("Harris Teeter", rollout).startsWith("Harris Teeter")).toBe(
+      true,
+    );
+    const [store] = buildNearbyStoresForSearch(
+      [
+        {
+          id: "harris-teeter-1",
+          name: "Harris Teeter",
+          kind: "grocery",
+          city: "Mechanicsville",
+          state: "VA",
+          latitude: zip23111MechanicsvilleLocation.latitude,
+          longitude: zip23111MechanicsvilleLocation.longitude,
+        },
+      ],
+      zip23111MechanicsvilleLocation,
+      8,
+      [],
+      [],
+    );
+    expect(store?.chainLabel).toBe("Harris Teeter");
+    expect(store?.rolloutNote.startsWith("Harris Teeter")).toBe(true);
+    expect(store?.rolloutNote).not.toMatch(/^Kroger\b/);
   });
 
   it("labels Walmart with shopper-facing estimates copy before promotion passes", () => {

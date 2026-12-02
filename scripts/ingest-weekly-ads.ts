@@ -233,6 +233,9 @@ async function main() {
 
   for (const result of allResults) {
     console.log(`\n[nightly] [${result.chain}] ${result.status} — ${result.message}`);
+    if (result.status === "error" && result.failureDetail) {
+      console.log(`[${result.chain}] detail — ${result.failureDetail}`);
+    }
     console.log(`  offers: ${result.offers.length}, configured: ${result.configured}`);
   }
 

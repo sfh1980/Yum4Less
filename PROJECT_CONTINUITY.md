@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-02, Walmart detail, Harris Teeter note, grocery pins)
+
+**This slice (branch `fix/walmart-detail-banner-pins`, not on yum4less.com):** A Walmart error keeps the same message and adds one detail line: Flipp merchant, flyer, and ingredient counts; the page attempt; offers parsed; and that grace needs both an empty Flipp result and a page with no ad. The blocked sentence is set when that page report matches a block page or HTTP 403/429. Any other chain that ends in error gets the Flipp half of that line. A Harris Teeter card note starts with Harris Teeter. A pin stays when the shop is supermarket, grocery, greengrocer, or wholesale, or when the name or OSM brand matches a chain that already has a weekly-ad adapter. Bakeries and other single-category shops drop. The map read hides a stored row that fails the rule, with no delete. The osm extract adds grocery and variety_store and drops bakery, butcher, seafood, and deli. Convenience stays out of the extract. That needs a rebuilt osm image, the next Sunday refresh, and a manual loader run. The fail-loud set, the no-flyer grace rule, price floors, `shopper_ranked`, and classification were not changed. `npm test` **1641/1641**. Integration **79/79**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.8 kB / 188 kB). E2e was not run. A pass is not more dinners.
+
 ## Resume (as of 2026-12-01, cross-spawn pin)
 
 **This slice (on `master` after the no-flyer fast-forward):** `cross-spawn` is pinned to **7.1.2** so ESLint no longer installs 7.0.6. That version is the critical Windows batch-file advisory published 2026-12-01. It is a dev dependency. Dinner floors, `shopper_ranked`, classification, recipe sources, and nightly ingest behavior were not changed. `npm run audit:high` printed `high audit: no high or critical advisories.` The master verify job had failed on 7.0.6 and skipped tests, the build, e2e, and image publish. A pass is not more dinners.
@@ -396,6 +400,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-02 — Walmart failure detail, Harris Teeter note, grocery-only pins
+
+**Theme:** A Walmart miss did not say which step failed, a Harris Teeter card said Kroger, and a bakery was showing as a planning pin.
+
+**Shipped:** The nightly error message is unchanged. One extra `[walmart] detail` line records the Flipp counts, the page attempt, offers parsed, and why grace did not apply. The blocked sentence uses the page report (block page, or HTTP 403/429). Other chains that end in error log the Flipp half. A store-card note uses the shopper banner name, so Harris Teeter stays Harris Teeter. One keep rule is shared by the grocery loader, the old Overpass path, and the map read: supermarket, grocery, greengrocer, and wholesale stay; any other shop stays only when the name or OSM brand matches a weekly-ad adapter chain; bakery, butcher, seafood, deli, confectionery, and pastry drop. A stored row that fails the rule is hidden on read. A later load marks it missing the same way as a place gone from the file. The osm filter adds `shop=grocery` and `shop=variety_store` and drops bakery, butcher, seafood, and deli. Convenience stays out of the extract.
+
+**Limits:** Not on yum4less.com until this branch is on master. The running osm image still has the old filter until it is rebuilt, the next Sunday refresh runs, and the loader is run by hand. A bakery that exists only in `stores`, with no `osm_grocery_places` row, still has no shop tag to test. An empty grocery file still does not mark rows missing. The fail-loud set, the no-flyer grace rule, price floors, `shopper_ranked`, and classification were not changed. A pass is not more dinners.
+
+**Evidence:** This session. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm test` **1641/1641** (280 files). `npm run test:integration` **79/79** (25 files) on `yum4less_test`. `npm run build` kept `/` as `ƒ` (54.8 kB / 188 kB); `/faq` and `/terms` stay `○`. E2e was not run. Semgrep was not run.
 
 ### 2026-12-01 — Pin cross-spawn to 7.1.2
 
@@ -3742,6 +3756,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-02 | **Store pins are grocery stores only.** Keep `shop` supermarket, grocery, greengrocer, and wholesale. Keep any other shop, including department_store, variety_store, and convenience, only when the name or OSM brand matches a chain that already has a weekly-ad adapter. Drop bakery, butcher, seafood, deli, confectionery, pastry, and everything else. Plain convenience stays hidden. Fuel stays hidden. Apply the same rule when the map reads existing rows. Do not delete those rows. The osm extract adds grocery and variety_store and drops the single-category shops. Convenience stays out of the extract because no current weekly-ad adapter is primarily a convenience store. | **Active** |
+| 2026-12-02 | **A Kroger-family store card uses the shopper banner in the note.** Harris Teeter stays Harris Teeter. The shared rollout and the Kroger adapter stay. | **Active** |
 | 2026-12-01 | **cross-spawn stays on the patched 7.1 line.** ESLint was installing 7.0.6, which is inside GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01). The override is 7.1.2. The picomatch exception does not cover this advisory. | **Active** |
 | 2026-11-26 | **A proved no-flyer night is a reason, not a failed night, for a limited streak.** Every source must answer normally and offer no current or upcoming flyer. The night records `flyer-not-published` and exits 0. `YUM4LESS_NO_FLYER_GRACE_NIGHTS` defaults to 2. The morning line does not say Needs you until the streak is longer. A failed, timed-out, blocked, or unexpected response still fails the night. The daytime retry is unchanged. The owner approved this one quieter case. No chain, ZIP, state, or city exception. | **Active** |
 | 2026-11-26 | **An early next-week ad does not compare matched ingredients.** When the share of tonight's offers with a future start is at least `YUM4LESS_EARLY_AD_SHARE` (default 0.5), the morning note says the ad was posted early and compares matched counts again once it starts. A visible-row drop still says Needs you. A real miss detail still wins over the early-ad mark. | **Active** |
@@ -3942,6 +3958,11 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (Walmart detail, banner note, grocery pins) | 2026-12-02 | **1641/1641** pass (280 files). |
+| `npm run typecheck` (same slice) | 2026-12-02 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-02 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-02 | **79/79** pass (25 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-02 | **Pass** (Next.js 15.5.28). `/` is `ƒ` (54.8 kB / 188 kB). `/faq` and `/terms` stay `○`. |
 | `npm run audit:high` (cross-spawn pin) | 2026-12-01 | **Exit 0.** `cross-spawn@7.1.2` overridden under `eslint@9.39.4`. Prints `high audit: no high or critical advisories.` |
 | `npm test` (no-flyer grace) | 2026-11-26 | **1634/1634** pass (279 files). |
 | `npm run typecheck` (same slice) | 2026-11-26 | **Pass** (`tsc --noEmit`, exit 0). |

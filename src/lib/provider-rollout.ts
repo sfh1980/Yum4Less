@@ -1,5 +1,6 @@
 import {
   buildDirectionalRolloutNote,
+  inferShopperBannerDisplayName,
   inferStoreChainFromCatalog,
   inferStoreChainFromName,
   listProviderCatalogRolloutChains,
@@ -148,6 +149,21 @@ const PROVIDER_ROLLOUT: Record<StoreChain, ProviderRolloutEntry> = {
       "Shown on the map for nearby planning — dinner price estimates are not available from this store yet.",
   },
 };
+
+/**
+ * Store-card note. Kroger-family banners keep the shared rollout, and the
+ * sentence uses the shopper banner (Harris Teeter stays Harris Teeter).
+ */
+export function shopperRolloutNoteForStore(
+  storeName: string,
+  rollout: ProviderRolloutEntry,
+): string {
+  const banner = inferShopperBannerDisplayName(storeName) ?? rollout.label;
+  if (banner === rollout.label || !rollout.note.startsWith(rollout.label)) {
+    return rollout.note;
+  }
+  return `${banner}${rollout.note.slice(rollout.label.length)}`;
+}
 
 export function getProviderRolloutForStore(storeName: string): ProviderRolloutEntry {
   return PROVIDER_ROLLOUT[inferStoreChainFromName(storeName)];

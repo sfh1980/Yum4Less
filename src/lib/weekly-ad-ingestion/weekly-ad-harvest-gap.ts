@@ -6,6 +6,11 @@ import type {
 const BLOCKED_PAGE =
   /\b(captcha|access denied|robot or human|attention required|cf-browser-verification|px-captcha|awswaf|request unsuccessful)\b/i;
 
+/** Same block-page check the no-flyer rule uses. Does not change that rule. */
+export function weeklyAdPageLooksBlocked(html: string): boolean {
+  return BLOCKED_PAGE.test(html ?? "");
+}
+
 const LOADED_DOCUMENT =
   /<!doctype html|<html[\s>]|<body[\s>]|id=["']__NEXT_DATA__["']|id=["']weekly-ad-offers-data["']/i;
 

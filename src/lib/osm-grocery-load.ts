@@ -3,14 +3,13 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import type { Transform } from "node:stream";
 import { getDbPool } from "@/lib/db";
-import { shouldSkipFuelLocation } from "@/lib/ingest/fuel-location";
 import type { StoreKind } from "@/lib/market-catalog-types";
 import { OSM_EXTRACT_SOURCE } from "@/lib/osm-grocery-file";
 import {
   buildOsmCatalogStoreId,
+  classifyGroceryMapPin,
   isDisusedOrClosedOsmFoodRetailElement,
   resolveOsmAddressLocality,
-  shouldKeepOsmFoodRetailShop,
 } from "@/lib/osm-food-retail-discovery";
 
 const require = createRequire(import.meta.url);
@@ -32,6 +31,7 @@ export type OsmGroceryReadCounts = {
   kept: number;
   skippedConvenience: number;
   skippedFuel: number;
+  skippedSingleCategory: number;
   skippedOther: number;
   skippedWithoutPoint: number;
   skippedRelations: number;
@@ -77,6 +77,7 @@ const EMPTY_COUNTS = (): OsmGroceryReadCounts => ({
   kept: 0,
   skippedConvenience: 0,
   skippedFuel: 0,
+  skippedSingleCategory: 0,
   skippedOther: 0,
   skippedWithoutPoint: 0,
   skippedRelations: 0,
@@ -90,42 +91,46 @@ export function groceryPlaceKind(shopTag: string, _name: string): StoreKind {
 }
 
 /**
- * Grocery tags already used for map discovery.
- * Convenience and fuel never become pins. A department store is kept only
- * when the name is Target.
+ * Shared grocery keep rule.
+ * Convenience and fuel stay out unless a weekly-ad adapter chain matches
+ * (fuel never matches). A department store or variety store is kept only
+ * when that same rule matches the name or brand.
  */
 export function explainOsmGrocerySkip(input: {
   tags: Record<string, string>;
   name: string | null;
   hasPoint: boolean;
-}): "keep" | "convenience" | "fuel" | "other" | "without-point" {
+}): "keep" | "convenience" | "fuel" | "single-category" | "other" | "without-point" {
   if (isDisusedOrClosedOsmFoodRetailElement(input.tags)) {
     return "other";
   }
   const shop = input.tags.shop?.trim() ?? "";
   const amenity = input.tags.amenity?.trim() ?? "";
-  if (
-    shop === "convenience" ||
-    amenity === "convenience"
-  ) {
-    return "convenience";
-  }
-  if (
-    shouldSkipFuelLocation({
-      osmShop: shop,
-      osmAmenity: amenity,
-      name: input.name,
-    })
-  ) {
+  const decision = classifyGroceryMapPin({
+    shopTag: shop,
+    name: input.name,
+    brand: input.tags.brand,
+    amenity,
+  });
+  if (decision === "fuel") {
     return "fuel";
   }
-  if (!input.name || !shop || !shouldKeepOsmFoodRetailShop(shop, input.name)) {
-    return "other";
+  if (decision === "keep") {
+    if (!input.name) {
+      return "other";
+    }
+    if (!input.hasPoint) {
+      return "without-point";
+    }
+    return "keep";
   }
-  if (!input.hasPoint) {
-    return "without-point";
+  if (decision === "convenience") {
+    return "convenience";
   }
-  return "keep";
+  if (decision === "single-category") {
+    return "single-category";
+  }
+  return "other";
 }
 
 function rememberSkip(
@@ -136,6 +141,8 @@ function rememberSkip(
     counts.skippedConvenience += 1;
   } else if (reason === "fuel") {
     counts.skippedFuel += 1;
+  } else if (reason === "single-category") {
+    counts.skippedSingleCategory += 1;
   } else if (reason === "without-point") {
     counts.skippedWithoutPoint += 1;
   } else if (reason === "other") {
@@ -506,6 +513,8 @@ export async function loadOsmGroceryFile(input: {
         ],
       );
     }
+    // Ids that fail the keep rule are not in this list, so a later load marks
+    // them missing the same way as a place that left the file.
     const missed = await client.query(
       `
         update osm_grocery_places
@@ -547,6 +556,7 @@ export function formatOsmGroceryLoadSummary(summary: OsmGroceryLoadSummary): str
     `Kept: ${summary.kept}`,
     `Skipped convenience: ${summary.skippedConvenience}`,
     `Skipped fuel: ${summary.skippedFuel}`,
+    `Skipped single-category food shops: ${summary.skippedSingleCategory}`,
     `Skipped other: ${summary.skippedOther}`,
     `Skipped without a point: ${summary.skippedWithoutPoint}`,
     `Skipped relations: ${summary.skippedRelations}`,

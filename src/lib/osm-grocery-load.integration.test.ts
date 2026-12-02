@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDbPool, resetDbPoolForTests } from "@/lib/db";
 import { loadOsmGroceryFile } from "@/lib/osm-grocery-load";
-import { loadOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
+import { loadOsmGroceryPlacesNear, readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
 import { isOsmOverpassDisabled } from "@/lib/osm-food-retail-discovery";
 
 const LOCATOR_ID = "osm-node-880106";
@@ -113,12 +113,26 @@ describe("osm grocery loader", () => {
     expect(none.rows[0]?.count).toBe("0");
 
     await loadOsmGroceryFile({ filePath: first, dryRun: false });
+    await pool.query(
+      `
+        insert into osm_grocery_places (
+          id, osm_type, osm_id, name, kind, city, state,
+          latitude, longitude, shop_tag, source_name, file_timestamp,
+          consecutive_misses, closed_at
+        ) values (
+          'osm-node-880180', 'node', 880180, 'Stored Bakery', 'grocery', '', '',
+          35.320000, -80.840000, 'bakery', 'osm-extract', '2026-11-01T00:00:00Z',
+          0, null
+        )
+      `,
+    );
     const renamed = writeFixture(
       "renamed.osm",
       file([
         node(880101, "Fixture Grocery Renamed", "supermarket"),
         node(880106, "Still Not The Locator", "supermarket", 35.33, -80.85),
         node(880120, "Far Grocery", "supermarket", 37.6, -77.37),
+        node(880180, "Stored Bakery", "bakery"),
       ]),
     );
     await loadOsmGroceryFile({ filePath: renamed, dryRun: false });
@@ -131,6 +145,20 @@ describe("osm grocery loader", () => {
       `,
     );
     expect(grocery.rows).toEqual([{ name: "Fixture Grocery Renamed", count: "1" }]);
+
+    const bakeryAfterDrop = await pool.query<{ consecutive_misses: number; closed_at: Date | null }>(
+      `select consecutive_misses, closed_at from osm_grocery_places where id = 'osm-node-880180'`,
+    );
+    expect(bakeryAfterDrop.rows[0]?.consecutive_misses).toBe(1);
+    expect(bakeryAfterDrop.rows[0]?.closed_at).toBeNull();
+    const bakeryRead = await readOsmGroceryPlacesNear({
+      latitude: 35.32,
+      longitude: -80.84,
+      radiusMiles: 5,
+    });
+    expect(bakeryRead.places.map((place) => place.name)).not.toContain("Stored Bakery");
+    expect(bakeryRead.hiddenIds).toContain("osm-node-880180");
+    expect(bakeryRead.places.map((place) => place.name)).toContain("Fixture Grocery Renamed");
 
     const locator = await pool.query<{ name: string; source_name: string; latitude: string }>(
       `select name, source_name, latitude from stores where id = $1`,

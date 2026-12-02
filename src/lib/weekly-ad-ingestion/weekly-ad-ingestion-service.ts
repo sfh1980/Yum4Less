@@ -14,6 +14,10 @@ import { createTargetWeeklyAdIngestionClient } from "@/lib/weekly-ad-ingestion/t
 import { createWholeFoodsWeeklyAdIngestionClient } from "@/lib/weekly-ad-ingestion/whole-foods-weekly-ad-ingestion";
 import { createWalmartWeeklyAdIngestionClient } from "@/lib/weekly-ad-ingestion/walmart-weekly-ad-ingestion";
 import {
+  formatFlippWeeklyAdDetail,
+  takeFlippWeeklyAdDiagnostics,
+} from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-resolver";
+import {
   groupWeeklyAdIngestStoresByChain,
   pickPrimaryWeeklyAdIngestStoreForChain,
 } from "@/lib/weekly-ad-ingestion/weekly-ad-ingest-store-priority";
@@ -223,6 +227,7 @@ export async function runWeeklyAdIngestionForStores(input: {
         catalog,
         persist: Boolean(input.persistToDatabase),
       });
+      attachFlippFailureDetail(chain, result);
 
       if (input.persistToDatabase && result.offers.length > 0) {
         syncSummaries.push(
@@ -252,6 +257,7 @@ export async function runWeeklyAdIngestionForStores(input: {
         error,
         persist: Boolean(input.persistToDatabase),
       });
+      attachFlippFailureDetail(chain, result);
       results.push(result);
       await rememberWeeklyAdChainRun({ result, summaries: [], startedMs });
     }
@@ -357,6 +363,20 @@ async function weeklyAdChainTurnFailure(input: {
     fetchedAt: new Date().toISOString(),
     termsNote: "Weekly-ad prices are directional until verified in store.",
   };
+}
+
+/** Flipp counts for any chain that ended in error and did not write its own line. */
+function attachFlippFailureDetail(
+  chain: WeeklyAdChain,
+  result: WeeklyAdIngestionResult,
+): void {
+  const diagnostics = takeFlippWeeklyAdDiagnostics(chain);
+  if (!diagnostics) {
+    return;
+  }
+  if (result.status === "error" && !result.failureDetail) {
+    result.failureDetail = formatFlippWeeklyAdDetail(diagnostics);
+  }
 }
 
 function storesPricedFromFlyerCluster<T extends { id: string }>(

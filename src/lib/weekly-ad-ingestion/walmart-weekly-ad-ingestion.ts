@@ -1,4 +1,9 @@
-import { resolveFlippWeeklyAdOffersForChain } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-resolver";
+import {
+  emptyFlippWeeklyAdDiagnostics,
+  formatFlippWeeklyAdDetail,
+  resolveFlippWeeklyAdOffersForChain,
+  type FlippWeeklyAdDiagnostics,
+} from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-resolver";
 import {
   buildNoFlyerIngestionResult,
   weeklyAdHarvestIsNoFlyer,
@@ -11,7 +16,11 @@ import {
   weeklyAdMatchFieldsFromIngest,
 } from "@/lib/weekly-ad-ingestion/weekly-ad-ingredient-matching";
 import { parseWalmartWeeklyAd } from "@/lib/weekly-ad-ingestion/parse-walmart-weekly-ad";
-import { fetchWalmartWeeklyAdPage } from "@/lib/weekly-ad-ingestion/walmart-weekly-ad-fetcher";
+import {
+  fetchWalmartWeeklyAdPage,
+  formatWalmartPageDetail,
+  type WalmartWeeklyAdPageReport,
+} from "@/lib/weekly-ad-ingestion/walmart-weekly-ad-fetcher";
 import { buildWalmartWeeklyAdUrl } from "@/lib/weekly-ad-ingestion/walmart-weekly-ad-url";
 import type {
   WeeklyAdIngestionClient,
@@ -21,6 +30,24 @@ import type {
 
 const FIXTURE_FILE_NAME = "walmart-weekly-ad-sample.html";
 const WALMART_FLIPP_MERCHANT = "Walmart";
+const WALMART_BLOCKED_NOTE =
+  " Walmart weekly-ad pages often block automated access (captcha/WAF).";
+
+function walmartPageAccessBlocked(report: WalmartWeeklyAdPageReport | undefined): boolean {
+  if (!report) {
+    return false;
+  }
+  return report.blockedPage || report.httpStatus === 403 || report.httpStatus === 429;
+}
+
+function formatWalmartFailureDetail(input: {
+  diagnostics: FlippWeeklyAdDiagnostics;
+  page?: WalmartWeeklyAdPageReport;
+  parsedOffers: number;
+}): string {
+  const pageText = input.page ? formatWalmartPageDetail(input.page) : "page: not tried";
+  return `${formatFlippWeeklyAdDetail(input.diagnostics)}; ${pageText}; parsed ${input.parsedOffers}; grace=no (needs flippEmpty AND pageNoAd)`;
+}
 
 export function createWalmartWeeklyAdIngestionClient(): WeeklyAdIngestionClient {
   const config = getWeeklyAdChainConfig("walmart");
@@ -59,6 +86,10 @@ async function ingestWalmartWeeklyAd(
     });
   }
 
+  let flippDiagnostics: FlippWeeklyAdDiagnostics | undefined;
+  let pageReport: WalmartWeeklyAdPageReport | undefined;
+  let parsedOffers = 0;
+
   try {
     const flippResult = await resolveFlippWeeklyAdOffersForChain({
       chain: "walmart",
@@ -68,11 +99,13 @@ async function ingestWalmartWeeklyAd(
       catalogIngredients: input.catalogIngredients,
       extraSearchTermsByIngredientId: input.extraSearchTermsByIngredientId,
     });
+    flippDiagnostics =
+      flippResult.diagnostics ??
+      emptyFlippWeeklyAdDiagnostics({ noCurrentFlyer: flippResult.noCurrentFlyer });
     let rawOffers = flippResult.rawOffers;
     let retrievalLabel = flippResult.retrievalLabel;
     let provenance: WeeklyAdIngestionResult["provenance"] = "weekly-ad-partner-feed";
     let fallbackUsed = true;
-    let directScrapeBlocked = false;
     let captureHtml = "";
     let captureNetworkJsonBodies: string[] | undefined;
 
@@ -81,12 +114,14 @@ async function ingestWalmartWeeklyAd(
     if (rawOffers.length === 0) {
       try {
         const pageFetch = await fetchWalmartWeeklyAdPage({ url: sourceUrl });
+        pageReport = pageFetch.report;
         captureHtml = pageFetch.html;
         captureNetworkJsonBodies = pageFetch.networkJsonBodies;
         rawOffers = parseWalmartWeeklyAd({
           html: pageFetch.html,
           networkJsonBodies: pageFetch.networkJsonBodies,
         });
+        parsedOffers = rawOffers.length;
         retrievalLabel = `${pageFetch.method} scrape`;
         provenance =
           pageFetch.method === "browser" ? "weekly-ad-scrape" : "weekly-ad-partner-feed";
@@ -104,7 +139,6 @@ async function ingestWalmartWeeklyAd(
           });
         }
       } catch (scrapeError) {
-        directScrapeBlocked = true;
         if (rawOffers.length === 0) {
           throw scrapeError;
         }
@@ -128,9 +162,7 @@ async function ingestWalmartWeeklyAd(
           zipCode: input.zipCode,
         });
       }
-      const blockedNote = directScrapeBlocked
-        ? " Walmart weekly-ad pages often block automated access (captcha/WAF)."
-        : "";
+      const blockedNote = walmartPageAccessBlocked(pageReport) ? WALMART_BLOCKED_NOTE : "";
       captureWeeklyAdArtifacts({
         chain: "walmart",
         zipCode: input.zipCode,
@@ -150,6 +182,11 @@ async function ingestWalmartWeeklyAd(
         fallbackUsed: true,
         offers: [],
         message: `${label} could not load Walmart weekly-ad offers for ZIP ${input.zipCode} via Flipp syndicated feed or direct page scrape.${blockedNote}`,
+        failureDetail: formatWalmartFailureDetail({
+          diagnostics: flippDiagnostics,
+          page: pageReport,
+          parsedOffers,
+        }),
         fetchedAt,
         termsNote,
       };
@@ -205,6 +242,15 @@ async function ingestWalmartWeeklyAd(
         error instanceof Error
           ? `${label} fetch failed: ${error.message}${blockedHint}`
           : `${label} fetch failed with an unknown error.`,
+      ...(flippDiagnostics
+        ? {
+            failureDetail: formatWalmartFailureDetail({
+              diagnostics: flippDiagnostics,
+              page: pageReport,
+              parsedOffers,
+            }),
+          }
+        : {}),
       fetchedAt,
       termsNote,
     };

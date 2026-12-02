@@ -68,6 +68,11 @@ export type WeeklyAdIngestionResult = {
   /** Short fetch-failed text. No URL, token, or store id. */
   missDetail?: string;
   /**
+   * One extra ingest-log line after an error. Not part of `message`, so the
+   * morning note and run stats still match the existing error text.
+   */
+  failureDetail?: string;
+  /**
    * Every source answered and none had a current or upcoming flyer.
    * The turn is not an error. The night does not fail because of it.
    */

@@ -22,18 +22,20 @@ PEAK_RSS_KB: dict[str, int] = {}
 
 KEPT_NAMES = (
     "Fixture Market",
+    "Fixture Grocery",
     "Fixture Greens",
-    "Fixture Bakery",
-    "Fixture Butcher",
-    "Fixture Seafood",
-    "Fixture Deli",
     "Fixture Wholesale",
     "Fixture Department",
+    "Fixture Variety",
 )
 DROPPED_NAMES = (
     "Fixture Convenience",
     "Fixture Convenience Way",
     "Fixture Fuel",
+    "Fixture Bakery",
+    "Fixture Butcher",
+    "Fixture Seafood",
+    "Fixture Deli",
 )
 
 
@@ -115,13 +117,11 @@ def measure_filter_peak(source_pbf: Path, work: Path) -> int:
         str(output),
         str(source_pbf),
         "nwr/shop=supermarket",
+        "nwr/shop=grocery",
         "nwr/shop=greengrocer",
-        "nwr/shop=bakery",
-        "nwr/shop=butcher",
-        "nwr/shop=seafood",
-        "nwr/shop=deli",
         "nwr/shop=wholesale",
         "nwr/shop=department_store",
+        "nwr/shop=variety_store",
     ]
     pid = os.fork()
     if pid == 0:

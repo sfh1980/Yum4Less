@@ -39,16 +39,17 @@ DEFAULT_FULL_REFRESH_DAYS = 60
 DEFAULT_UPDATE_MAX_MB = 2048
 USER_AGENT = "yum4less-osm/1.0 (TrueNAS homelab weekly grocery extract)"
 
-# shop=convenience and amenity=fuel are left out on purpose.
+# amenity=fuel stays out.
+# shop=convenience stays out of this extract: no current weekly-ad adapter is
+# primarily convenience, and variety_store already covers Dollar General.
+# The loader still keeps a convenience row when a weekly-ad chain name matches.
 GROCERY_FILTERS = (
     "nwr/shop=supermarket",
+    "nwr/shop=grocery",
     "nwr/shop=greengrocer",
-    "nwr/shop=bakery",
-    "nwr/shop=butcher",
-    "nwr/shop=seafood",
-    "nwr/shop=deli",
     "nwr/shop=wholesale",
     "nwr/shop=department_store",
+    "nwr/shop=variety_store",
 )
 
 
