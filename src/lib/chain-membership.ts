@@ -15,23 +15,7 @@ export type ChainMembershipSnapshot = {
   weeklyAdEligibleChainIds: readonly string[];
   /** Chains whose flyer feed has already saved sale prices. */
   saleFeedChains?: readonly SaleFeedChain[];
-  /**
-   * `chain_registry.sale_discovery_strategy` by chain id.
-   * Only the exact value `flipp` is copied into `saleFeedChains`.
-   */
-  saleDiscoveryStrategyByChainId?: Readonly<Record<string, string>>;
 };
-
-/**
- * Parked chains keep this existing value.
- * `flipp` is reserved for saleFeedChains and can turn dinner totals on.
- */
-export const PARKED_CHAIN_SALE_DISCOVERY_STRATEGY = "hybrid";
-
-/** True when the registry value means Flipp lookup only, no retailer page. */
-export function saleStrategySkipsRetailerPage(strategy: string | undefined): boolean {
-  return (strategy ?? PARKED_CHAIN_SALE_DISCOVERY_STRATEGY) === PARKED_CHAIN_SALE_DISCOVERY_STRATEGY;
-}
 
 /**
  * Adapter ids that have dinner/weekly-ad code today. CI asserts every
@@ -79,9 +63,6 @@ export const FIXTURE_CHAIN_MEMBERSHIP: ChainMembershipSnapshot = {
   shopperRankedChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   settingsSelectableChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   weeklyAdEligibleChainIds: [...KNOWN_DINNER_ADAPTER_CHAIN_IDS],
-  saleDiscoveryStrategyByChainId: {
-    walmart: PARKED_CHAIN_SALE_DISCOVERY_STRATEGY,
-  },
 };
 
 export function membershipFromRegistryRows(
@@ -112,11 +93,6 @@ export function membershipFromRegistryRows(
         displayName: row.displayName ?? row.chainId,
         nameMatchFragments: row.nameMatchFragments ?? [],
       })),
-    saleDiscoveryStrategyByChainId: Object.fromEntries(
-      rows
-        .filter((row) => row.saleDiscoveryStrategy)
-        .map((row) => [row.chainId, row.saleDiscoveryStrategy as string]),
-    ),
   };
 }
 

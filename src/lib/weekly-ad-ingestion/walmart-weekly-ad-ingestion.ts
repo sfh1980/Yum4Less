@@ -1,5 +1,5 @@
+import { isShopperRankedChain } from "@/lib/chain-membership";
 import { loadChainMembership } from "@/lib/chain-membership-repository";
-import { saleStrategySkipsRetailerPage } from "@/lib/chain-membership";
 import {
   emptyFlippWeeklyAdDiagnostics,
   formatFlippWeeklyAdDetail,
@@ -97,9 +97,7 @@ async function ingestWalmartWeeklyAd(
   let pageReport: WalmartWeeklyAdPageReport | undefined;
   let parsedOffers = 0;
   const membership = await loadChainMembership();
-  const skipRetailerPage = saleStrategySkipsRetailerPage(
-    membership.saleDiscoveryStrategyByChainId?.walmart,
-  );
+  const skipRetailerPage = !isShopperRankedChain(membership, "walmart");
 
   try {
     const flippResult = await resolveFlippWeeklyAdOffersForChain({
@@ -120,8 +118,8 @@ async function ingestWalmartWeeklyAd(
     let captureHtml = "";
     let captureNetworkJsonBodies: string[] | undefined;
 
-    // Flipp first. The retailer page runs only when the registry strategy is not
-    // the parked Flipp-only value. Walmart keeps its own page fetcher/parser.
+    // Flipp first. The retailer page runs only while Walmart is shopper-ranked.
+    // Walmart keeps its own page fetcher/parser.
     if (rawOffers.length === 0 && !skipRetailerPage) {
       try {
         const pageFetch = await fetchWalmartWeeklyAdPage({ url: sourceUrl });

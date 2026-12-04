@@ -39,10 +39,10 @@ function pageReport(
 
 const originalFixtureFlag = process.env.YUM4LESS_WEEKLY_AD_FIXTURE;
 
-function allowRetailerPage() {
+function rankWalmart() {
   vi.mocked(loadChainMembership).mockResolvedValue({
     ...FIXTURE_CHAIN_MEMBERSHIP,
-    saleDiscoveryStrategyByChainId: { walmart: "retailer_html" },
+    shopperRankedChainIds: [...FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds, "walmart"],
   });
 }
 
@@ -113,8 +113,8 @@ describe("walmart weekly ad ingestion", () => {
     expect(result.message).toContain("extracted 2 offer(s)");
   });
 
-  it("falls back to Walmart page scrape only when Flipp is empty and the registry is not Flipp-only", async () => {
-    allowRetailerPage();
+  it("tries the Walmart page when Flipp is empty and Walmart is shopper-ranked", async () => {
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: false,
@@ -147,7 +147,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("reports captcha/WAF when Flipp and scrape both fail", async () => {
-    allowRetailerPage();
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: true,
@@ -173,7 +173,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("records no flyer when Flipp proved none and the page loaded without an ad", async () => {
-    allowRetailerPage();
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: true,
@@ -212,7 +212,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("stays an error when the page is empty or blocked even if Flipp had no flyer", async () => {
-    allowRetailerPage();
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: true,
@@ -272,7 +272,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("logs why Flipp had no Walmart items when the page also failed", async () => {
-    allowRetailerPage();
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed + ingredient searches",
       noCurrentFlyer: false,
@@ -331,7 +331,7 @@ describe("walmart weekly ad ingestion", () => {
     );
   });
 
-  it("skips walmart.com when the registry strategy is Flipp-only", async () => {
+  it("skips walmart.com when Walmart is not shopper-ranked", async () => {
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: true,
@@ -366,7 +366,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("adds the blocked note when the page report is an HTTP 403 block page", async () => {
-    allowRetailerPage();
+    rankWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: false,
