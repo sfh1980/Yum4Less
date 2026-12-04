@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-04, see the area)
+
+**This slice (branch `feat/see-the-area`, not on yum4less.com):** When Overpass is off, the nightly map catalog writes open grocery-file pins inside each active ZIP's existing fence (outline plus mile cap) through the current upsert. A Kroger or Publix locator pin for the same building stays the one row. Owner Check previews those pins and does not save a new density. `/owner` Markets shows a read-only readiness report: density, radius, grocery-file pins, stores rows, adapter or parked, flyer cluster, fresh price rows, one gap label, and "not checked yet" for same ad as anchor. The morning note says `Stores come from the grocery file.` instead of the turned-off sentence. No migration. Morning ZIP adds stay paused. Overpass stays off. Weekly-ad fetch, flyer ZIP choice, cluster copy, fail-loud, floors, `shopper_ranked`, and shopper wording were not changed. A store admitted only by an isolated ZIP still gets no prices from the `23005` flyer. `npm test` **1653/1653**. Integration **80/80**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). A pass is not more dinners.
+
 ## Resume (as of 2026-12-03, park Walmart)
 
 **This slice (branch `fix/park-walmart`, not on yum4less.com):** Owner decision 2026-12-03. Flipp has no Walmart flyer for 23005, and walmart.com returns a block page. Migration `048` parks Walmart as map context: `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, `weekly_ad_eligible` true, `rollout_stage` `map_context`. `sale_discovery_strategy` stays `hybrid`. The value `flipp` would add the chain to the sale-feed dinner path while it is still unranked. The night still asks Flipp. The retailer page is skipped while Walmart is not shopper-ranked, and the detail line says `page: skipped (Flipp only)`. A re-promote that sets `shopper_ranked` true tries the page again when Flipp is empty. A Walmart error does not exit 1. A chain that is not shopper-ranked, and whose catalog note is not chain-specific, shows the planning note and does not enter dinner totals. A parked chain with no prices is its own morning line. A fresh Flipp count on a parked chain adds one “consider turning it back on” line. Price floors, the no-flyer grace rule, classification, and other chains' status were not changed. Walmart rows and stores were not deleted. `npm test` **1644/1644**. Integration **79/79**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. A pass is not more dinners.
@@ -412,6 +416,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-04 — See the area
+
+**Theme:** With Overpass off, Check, the night, and the morning note still behaved as if store finding was off, while the shopper map already read the grocery file.
+
+**Shipped:** When `YUM4LESS_OSM_OVERPASS_DISABLED` is set, map catalog fills `stores` for each active ZIP from open `osm_grocery_places` rows inside the existing fence. The shared grocery keep rule still drops bakeries and the other single-category shops. A matching Kroger or Publix locator pin is not given a second row. Name-to-chain inference is unchanged, and unmatched names stay "no chain" without a new registry row. Owner Check previews the same pins and keeps the saved density. The Markets tab shows a read-only readiness report. Same ad as anchor is `not checked yet` on every chain. The morning line is `Stores come from the grocery file.`
+
+**Limits:** Not on yum4less.com until this branch is on master and the ingest image is the one running. No migration. No retailer, Flipp, or Overpass call was added. The Kroger and Publix locator calls that the non-fixture map catalog already made are unchanged. Morning ZIP adds stay paused. Weekly-ad fetch, flyer ZIP choice, cluster copy, fail-loud, floors, `shopper_ranked`, and shopper wording were not changed. A `28269` row stored as rural at 26 miles is shown as stored; this slice does not rewrite it. Local Postgres had no grocery-file rows and no `28269` market, so the first-night insert count for that ZIP was not measured here. The admission function adds one stores row per open keep-rule pin inside the fence that is not already a Kroger or Publix locator pin. The owner's stated shopper count is 26 pins. If none of those buildings already has a locator row, the first night adds 26 stores rows. A pass is not more dinners.
+
+**Evidence:** This session. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm test` **1653/1653** (282 files). `npm run test:integration` **80/80** (26 files) on `yum4less_test`. The new fill test upserts one open supermarket, skips a bakery, a closed place, and a pin outside 26 miles, and does not add a second row for a Kroger or Publix locator pin. `npm run build` exit 0 (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. E2e was not run; the shopper map's pin source was not changed. No live retailer, Flipp, Overpass, or yum4less.com request.
 
 ### 2026-12-03 — Park Walmart as map context
 
@@ -3788,6 +3802,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-04 | **When Overpass is off, active ZIPs get stores rows from the grocery file.** Only open pins inside the existing fence (ZIP outline plus the saved mile cap). The shared keep rule still applies. A Kroger or Publix locator pin for the same building stays one row. Unmatched names are "no chain" and do not create `chain_registry` rows. The whole grocery file is not copied into `stores`. Owner Check previews and does not rewrite a saved density. Same-ad confirmation is later. Morning ZIP adds stay paused. Overpass stays off. | **Active** (narrows the 2026-11-23 grocery-file row: the night may write fenced pins for active ZIPs) |
 | 2026-12-03 | **Park Walmart as map context until Flipp carries it again.** `048` sets `rollout_stage` `map_context`, `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, and keeps `weekly_ad_eligible` true. `sale_discovery_strategy` stays `hybrid`. The value `flipp` would put the chain on the sale-feed dinner path. The night still asks Flipp. The retailer page is skipped while Walmart is not shopper-ranked. A re-promote tries the page again when Flipp is empty. `hybrid` does not decide that skip. A Walmart miss does not fail the job. A chain that is not shopper-ranked, and has no chain-specific note, shows the planning note and does not enter dinner totals. A parked chain with no prices is its own morning line, not a missing-price count. A fresh Flipp ad on a parked chain adds one “consider turning it back on” line. Re-promote with a new migration. Do not delete Walmart rows or stores. | **Active** (supersedes the ranked and fail-loud half of 2026-08-27) |
 | 2026-12-02 | **Next.js stays on 15.5.29.** 15.5.28 carried three moderate advisories (`GHSA-7qx7-33qx-rqx2`, `GHSA-f3mh-rxg3-f5g2`, `GHSA-pc58-hwjq-p385`). The pin is exact. `eslint-config-next` stays 15.5.18 until a lint or peer warning says otherwise. Do not `npm audit fix --force`. | **Active** |
 | 2026-12-02 | **The picomatch high-audit exception is removed.** `npm audit` and `npm audit --omit=dev` no longer report `GHSA-fc5q-39xc-vjpf`. The gate fails any high or critical advisory. | **Active** (supersedes the picomatch time-box in the 2026-11-17 row) |
@@ -3994,6 +4009,11 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (see the area) | 2026-12-04 | **1653/1653** pass (282 files). |
+| `npm run typecheck` (same slice) | 2026-12-04 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-04 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-04 | **80/80** pass (26 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-04 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. |
 | `npm test` (park Walmart, page skip follows shopper_ranked) | 2026-12-04 | **1644/1644** pass (280 files). |
 | `npm run typecheck` (same slice) | 2026-12-04 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-04 | **Pass** (exit 0). |

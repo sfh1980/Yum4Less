@@ -23,6 +23,9 @@ describe("OwnerMarketsPanel", () => {
   it("checks a ZIP, shows found stores, and activates after confirm", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({ ok: true, areas: [] });
+      }
       if (url.endsWith("/api/owner/markets") && (!init || init.method === undefined)) {
         return jsonOk({ ok: true, markets: [] });
       }
@@ -117,6 +120,9 @@ describe("OwnerMarketsPanel", () => {
   it("shows a geocode failure and does not offer activate", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({ ok: true, areas: [] });
+      }
       if (url.endsWith("/api/owner/markets")) {
         return jsonOk({ ok: true, markets: [] });
       }
@@ -150,6 +156,9 @@ describe("OwnerMarketsPanel", () => {
   it("shows a no-ranked-chain warning and still offers Activate", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({ ok: true, areas: [] });
+      }
       if (url.endsWith("/api/owner/markets") && (!init || init.method === undefined)) {
         return jsonOk({ ok: true, markets: [] });
       }
@@ -182,6 +191,9 @@ describe("OwnerMarketsPanel", () => {
   it("shows the 8-mile sentence after a ZIP is picked", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({ ok: true, areas: [] });
+      }
       if (url.endsWith("/api/owner/markets")) {
         return jsonOk({
           ok: true,
@@ -254,6 +266,9 @@ describe("OwnerMarketsPanel", () => {
   it("lists a market that has no saved density", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({ ok: true, areas: [] });
+      }
       if (url.endsWith("/api/owner/markets")) {
         return jsonOk({
           ok: true,
@@ -283,5 +298,54 @@ describe("OwnerMarketsPanel", () => {
     const row = await screen.findByRole("button", { name: "28269" });
     expect(row.closest("li")?.textContent).toMatch(/28269\s*· active · ops/);
     expect(row.closest("li")?.textContent).not.toMatch(/null|packed|urban|suburban|rural|mi/);
+  });
+
+  it("shows a rural 26 mile readiness row with its store count", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/owner/area-readiness")) {
+        return jsonOk({
+          ok: true,
+          flyerZipCode: "23005",
+          areas: [
+            {
+              zipCode: "28269",
+              densityClass: "rural",
+              radiusMiles: 26,
+              groceryPinCount: 26,
+              storeCount: 0,
+              cluster: "outside the flyer cluster",
+              chains: [
+                {
+                  chainId: "food-lion",
+                  displayName: "Food Lion",
+                  pinCount: 26,
+                  storeCount: 0,
+                  adapter: "working",
+                  freshPriceRows: 0,
+                  sameAdAsAnchor: "not checked yet",
+                  gap: "pin not in stores",
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/owner/markets")) {
+        return jsonOk({ ok: true, markets: [], coverageShades: [] });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<OwnerMarketsPanel adminKey="secret-owner-key" />);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "28269 · rural · 26 mi · 26 grocery-file pins · 0 stores rows · outside the flyer cluster",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("not checked yet")).toBeInTheDocument();
+    expect(screen.getByText("pin not in stores")).toBeInTheDocument();
   });
 });

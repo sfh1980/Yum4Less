@@ -10,6 +10,7 @@ import {
   formatBusinessWeekday,
   readBusinessTimeZone,
 } from "@/lib/business-time-zone";
+import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
 import { OSM_OVERPASS_DISABLED_MESSAGE } from "@/lib/osm-food-retail-discovery";
 import { readNoFlyerGraceNights } from "@/lib/weekly-ad-ingestion/weekly-ad-run-reasons";
 
@@ -984,6 +985,8 @@ export type MorningReportInput = {
   cloudflare?: CloudflareMorningFacts;
   /** Night Overpass was skipped on purpose. Informational; does not set Needs you. */
   storeLookupTurnedOff?: boolean;
+  /** Grocery file is the store source, so the turned-off sentence is the wrong one. */
+  groceryFileIsStoreSource?: boolean;
   /** Recipe import missed. Informational until the streak reaches the setting. */
   recipeImportFailed?: boolean;
   /** Mornings immediately before today that already had the recipe-import line. */
@@ -1102,7 +1105,9 @@ export function composeMorningReport(input: MorningReportInput): {
     lines.push("Discord was not sent. The morning webhook is not set.");
   }
 
-  if (input.storeLookupTurnedOff) {
+  if (input.groceryFileIsStoreSource) {
+    lines.push(GROCERY_FILE_STORE_SOURCE_MESSAGE);
+  } else if (input.storeLookupTurnedOff) {
     lines.push(OSM_OVERPASS_DISABLED_MESSAGE);
   }
 
