@@ -548,6 +548,74 @@ describe("morning report", () => {
     expect(one.body).toContain("Nothing needs you.");
   });
 
+  it("keeps a parked chain with no prices off the failure lines", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      lastNightOk: true,
+      chainPrices: [
+        priceChain({ displayName: "Aldi", freshFlyerCount: 4, rowsPerStore: 10 }),
+        priceChain({
+          displayName: "Walmart",
+          chainId: "walmart",
+          shopperRanked: false,
+          freshOfficialCount: 0,
+          freshFlyerCount: 0,
+          rowsPerStore: 1,
+          priceMissReason: "fetch-failed",
+          priceMissDetail: "blocked",
+        }),
+      ],
+      priorChainPriceExceptions: ["Walmart"],
+      previousRowsPerStore: { Aldi: 10, Walmart: 40 },
+    });
+
+    expect(note.body).toContain("Last night finished.");
+    expect(note.body).toContain("Parked (map only): Walmart.");
+    expect(note.body).toContain("All 1 chain has prices from the last day.");
+    expect(note.body).not.toContain("missing prices");
+    expect(note.body).not.toContain("down from");
+    expect(note.body).not.toContain("did not finish");
+    expect(note.body).not.toContain("flyer fetch failed");
+    expect(note.body).toContain("Nothing needs you.");
+    expect(note.needsAttention).toBe(false);
+  });
+
+  it("names a parked chain when its Flipp lookup finds offers again", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      chainPrices: [
+        priceChain({ displayName: "Aldi", freshFlyerCount: 4 }),
+        priceChain({
+          displayName: "Walmart",
+          shopperRanked: false,
+          freshOfficialCount: 0,
+          freshFlyerCount: 12,
+          rowsPerStore: 2,
+        }),
+        priceChain({
+          displayName: "Example Market",
+          shopperRanked: false,
+          freshOfficialCount: 0,
+          freshFlyerCount: 3,
+        }),
+      ],
+      previousRowsPerStore: { Walmart: 40 },
+    });
+
+    expect(note.body).toContain(
+      "Example Market has a Flipp ad again — consider turning it back on.",
+    );
+    expect(note.body).toContain(
+      "Walmart has a Flipp ad again — consider turning it back on.",
+    );
+    expect(note.body).not.toContain("Parked (map only)");
+    expect(note.body).toContain("All 1 chain has prices from the last day.");
+    expect(note.body).not.toContain("down from");
+    expect(note.needsAttention).toBe(false);
+  });
+
   it("stays quiet when Kroger's official rows are fresh and the flyer is not", () => {
     const note = composeMorningReport({
       ...quiet,

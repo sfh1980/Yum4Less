@@ -115,14 +115,15 @@ flowchart TD
 
 ### Per-store dinner estimates at search time
 
-Membership is `chain_registry.shopper_ranked` (fixture CI set: Kroger, Aldi, Publix, Food Lion, Walmart, Dollar General). Floors stay in code. Live roster can differ — see Resume.
+Membership is `chain_registry.shopper_ranked` (fixture CI set: Kroger, Aldi, Publix, Food Lion, Dollar General, Whole Foods, Lidl, Target). Walmart is parked (`048`). Floors stay in code. Live roster can differ — see Resume.
 
 | Chain | `recommendationEnabled: true`? | How |
 |-------|--------------------------------|-----|
 | Kroger-family | Yes when gates pass | Weekly-ad **or** Kroger official API promotion |
-| Aldi, Publix, Food Lion, Walmart | Yes when gates pass | Weekly-ad promotion |
+| Aldi, Publix, Food Lion, Target, Whole Foods | Yes when gates pass | Weekly-ad promotion |
 | Dollar General | Yes only as food-desert | Same weekly-ad floors **and** no other shopper-ranked grocer nearby |
-| Lidl, Target, BJ's, unknown | **Never** for dinners | Map/context or coming-soon; Target may appear in the picker |
+| Lidl | Yes when gates pass | ZIP weekly ad, not this store's shelf |
+| Walmart, BJ's, unknown | **Never** while parked or without a sale feed | Map/context. Walmart nightly still checks Flipp and does not fail the night |
 
 Weekly-ad promotion gates (per store): chain is shopper-ranked for dinners, `usesWeeklyAdSource` and `matchedIngredientCount > 0`, ≥ `MIN_WEEKLY_AD_PROMOTION_MATCHES` (3), average confidence ≥ `MIN_WEEKLY_AD_PROMOTION_CONFIDENCE` (0.45), freshness &lt; `WEEKLY_AD_PROMOTION_FRESHNESS_HOURS` (24), `coverageStatus !== "none"`.
 

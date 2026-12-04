@@ -3,10 +3,12 @@ import {
   EMPTY_CHAIN_MEMBERSHIP,
   FIXTURE_CHAIN_MEMBERSHIP,
   KNOWN_DINNER_ADAPTER_CHAIN_IDS,
+  PARKED_CHAIN_SALE_DISCOVERY_STRATEGY,
   isShopperRankedChain,
   membershipFromRegistryRows,
   membershipFromShopperRankedIds,
   rankedChainIdsHaveKnownAdapters,
+  saleStrategySkipsRetailerPage,
 } from "@/lib/chain-membership";
 
 describe("chain membership snapshot", () => {
@@ -62,6 +64,39 @@ describe("chain membership snapshot", () => {
       "dollar-general",
     );
     expect(FIXTURE_CHAIN_MEMBERSHIP.weeklyAdEligibleChainIds).toContain("lidl");
+    expect(FIXTURE_CHAIN_MEMBERSHIP.weeklyAdEligibleChainIds).toContain("walmart");
+    expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).not.toContain("walmart");
+    expect(saleStrategySkipsRetailerPage(PARKED_CHAIN_SALE_DISCOVERY_STRATEGY)).toBe(
+      true,
+    );
+    expect(saleStrategySkipsRetailerPage("retailer_html")).toBe(false);
+  });
+
+  it("puts only sale_discovery_strategy flipp into the sale-feed dinner path", () => {
+    const membership = membershipFromRegistryRows([
+      {
+        chainId: "walmart",
+        shopperRanked: false,
+        settingsSelectable: false,
+        weeklyAdEligible: true,
+        displayName: "Walmart",
+        nameMatchFragments: ["walmart"],
+        saleDiscoveryStrategy: "hybrid",
+      },
+      {
+        chainId: "aldi",
+        shopperRanked: true,
+        settingsSelectable: true,
+        weeklyAdEligible: true,
+        displayName: "Aldi",
+        nameMatchFragments: ["aldi"],
+        saleDiscoveryStrategy: "flipp",
+      },
+    ]);
+
+    expect(membership.saleFeedChains?.map((row) => row.chainId)).toEqual(["aldi"]);
+    expect(membership.saleDiscoveryStrategyByChainId?.walmart).toBe("hybrid");
+    expect(isShopperRankedChain(membership, "walmart")).toBe(false);
   });
 
   it("does not treat an empty roster as shopper-ranked", () => {

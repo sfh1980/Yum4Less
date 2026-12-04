@@ -57,7 +57,6 @@ export function buildTestMarket(
       "aldi",
       "publix",
       "food-lion",
-      "walmart",
     ],
     message: "Fixture market search.",
     ...overrides,

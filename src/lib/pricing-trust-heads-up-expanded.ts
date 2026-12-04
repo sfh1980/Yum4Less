@@ -25,7 +25,7 @@ export const PRICING_TRUST_HEADS_UP_DETAIL_SECTIONS: readonly PricingTrustHeadsU
     {
       heading: "Which stores",
       paragraphs: [
-        "Dinner estimates can use Kroger-family banners (a Harris Teeter still shows as Harris Teeter), Aldi, Publix, Food Lion, Walmart, Target, and Whole Foods when we have recent sale prices for that store. Dollar General and Lidl prices come from a weekly ad for the ZIP, not that store. Dollar General dinner totals show only when it is the main grocery store nearby. If we cannot get usable sale data, that store stays on the map and we say so. Other pins without a sale feed are nearby context only.",
+        "Dinner estimates can use Kroger-family banners (a Harris Teeter still shows as Harris Teeter), Aldi, Publix, Food Lion, Target, and Whole Foods when we have recent sale prices for that store. Dollar General and Lidl prices come from a weekly ad for the ZIP, not that store. Dollar General dinner totals show only when it is the main grocery store nearby. Walmart stays on the map for nearby planning until a flyer feed carries it again. If we cannot get usable sale data, that store stays on the map and we say so. Other pins without a sale feed are nearby context only.",
       ],
     },
     {

@@ -190,16 +190,26 @@ export function migrationEffectPresent(version, db) {
         ) === 1
       );
     case "028":
+      // 048 parks Walmart after 028 promoted it. Treat either state as 028-applied
+      // so docker-style full init does not re-run 028 and undo 048.
       return (
         db.tableExists("chain_registry") &&
         Number(
           db.queryScalar(
             `select count(*) from chain_registry
              where chain_id = 'walmart'
-               and shopper_ranked = true
-               and settings_selectable = true
-               and promotion_blocked = false
-               and rollout_stage = 'ranked'`,
+               and (
+                 (shopper_ranked = true
+                   and settings_selectable = true
+                   and promotion_blocked = false
+                   and rollout_stage = 'ranked')
+                 or (shopper_ranked = false
+                   and settings_selectable = false
+                   and promotion_blocked = true
+                   and weekly_ad_eligible = true
+                   and sale_discovery_strategy = 'hybrid'
+                   and rollout_stage = 'map_context')
+               )`,
           ),
         ) === 1
       );
@@ -354,6 +364,22 @@ export function migrationEffectPresent(version, db) {
       return db.tableExists("area_interest");
     case "047":
       return db.tableExists("osm_grocery_places");
+    case "048":
+      return (
+        db.tableExists("chain_registry") &&
+        Number(
+          db.queryScalar(
+            `select count(*) from chain_registry
+             where chain_id = 'walmart'
+               and shopper_ranked = false
+               and settings_selectable = false
+               and promotion_blocked = true
+               and weekly_ad_eligible = true
+               and sale_discovery_strategy = 'hybrid'
+               and rollout_stage = 'map_context'`,
+          ),
+        ) === 1
+      );
     default:
       return false;
   }

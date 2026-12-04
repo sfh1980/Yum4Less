@@ -177,13 +177,10 @@ describe("recommendation path through Postgres (CI-06)", () => {
     );
     if (walmartStore) {
       expect(walmartStore.chain).toBe("walmart");
-      if (walmartStore.recommendationEnabled) {
-        expect(walmartStore.rolloutStatus).toBe("weekly-ad-preview");
-      } else {
-        expect(["coming-soon", "limited-coverage"]).toContain(
-          walmartStore.rolloutStatus,
-        );
-      }
+      expect(walmartStore.recommendationEnabled).toBe(false);
+      expect(walmartStore.rolloutStatus).toBe("coming-soon");
+      expect(walmartStore.rolloutNote).toContain("nearby planning");
+      expect(walmartStore.pricingSourceKind).toBe("none");
     }
     expect(searchOfficialProviderStores).toHaveBeenCalled();
     expect(buildProviderPricingPreviews).toHaveBeenCalled();
@@ -195,8 +192,8 @@ describe("recommendation path through Postgres (CI-06)", () => {
     );
 
     expect(experience.market.dataSource).toBe("database");
-    // Fixture Kroger rows fully cover sheet-pan chicken single-store; Walmart
-    // fixture prices can rank when weekly-ad floors pass.
+    // Fixture Kroger rows fully cover sheet-pan chicken single-store.
+    // Parked Walmart prices do not enter the dinner total.
     expect(experience.recommendations.length).toBeGreaterThanOrEqual(1);
 
     const scores = experience.recommendations.map((meal) => meal.score.total);
@@ -226,6 +223,11 @@ describe("recommendation path through Postgres (CI-06)", () => {
     expect(topMeal?.shoppingPlan.every((item) => item.storeName! === "Kroger")).toBe(
       true,
     );
+    for (const meal of experience.recommendations) {
+      expect(
+        meal.shoppingPlan.every((item) => !/walmart/i.test(item.storeName ?? "")),
+      ).toBe(true);
+    }
     expect(
       experience.recommendations.every((meal) =>
         meal.shoppingPlan.every((item) => !item.storeName!.includes("Walmart")),

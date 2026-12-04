@@ -541,7 +541,7 @@ Set `TRUST_PROXY_HEADERS=1` and `YUM4LESS_TRUSTED_PROXY_HOPS` only when a truste
 
 ## 7. Production-ranked scope reminder
 
-As of this doc, **shopper-facing ranked meal totals** use **Kroger-family banners, Aldi, Publix, Food Lion, Walmart, Target, and Whole Foods** when weekly-ad (or Kroger official API) promotion gates pass. Same floors for every ranked banner. Lidl and Dollar General totals use a ZIP weekly ad, not that store; Dollar General also requires no other ranked grocer nearby. Missing estimates stay map context with an honest reason. Repo migrations **`035`** (Whole Foods ranked) and **`036`** (Target and Lidl ranked) are not on live until ingest migrate. See [`PROJECT_CONTINUITY.md`](../PROJECT_CONTINUITY.md) Decision log.
+As of this doc, **shopper-facing ranked meal totals** use **Kroger-family banners, Aldi, Publix, Food Lion, Target, and Whole Foods** when weekly-ad (or Kroger official API) promotion gates pass. Same floors for every ranked banner. Lidl and Dollar General totals use a ZIP weekly ad, not that store; Dollar General also requires no other ranked grocer nearby. **Walmart** is map context (`048`) until a flyer feed carries it again. The night still checks Flipp and a Walmart miss does not fail the job. Missing estimates stay map context with an honest reason. See [`PROJECT_CONTINUITY.md`](../PROJECT_CONTINUITY.md) Decision log.
 
 ---
 
@@ -1220,7 +1220,7 @@ Issues to resolve **before** relying on unattended cron:
 | **`assert-live-ingest-env` does not require `KROGER_API_ENV=production`** | Cron exits 0 but Kroger official API sync no-ops | Set `KROGER_API_ENV=production` explicitly on ingest env |
 | **`YUM4LESS_INGEST_ZIPS` unset and `active_markets` empty** | Ingest exits non-zero (no `23111` default) | Activate a ZIP in `/owner` Markets (or `npm run markets:activate -- <ZIP>`), or set overlay ZIPs; verify stores in §4.2 SQL |
 | **Map catalog failure is non-fatal** | Cron exit 0 with degraded OSM/catalog | Read warnings in log; rerun `ingest:map-catalog` manually |
-| **Partial weekly-ad chain failure** | Exit **non-zero** if **Kroger / Aldi / Publix / Food Lion / Walmart / Dollar General** error or persist-fail. Lidl flyer errors warn and do **not** fail the job | Scan ranked `[kroger]` / `[aldi]` / `[publix]` / `[food-lion]` / `[walmart]` / `[dollar-general]` lines first; Lidl issues are expected-degraded |
+| **Partial weekly-ad chain failure** | Exit **non-zero** if a **shopper-ranked** chain errors or persist-fails (Kroger, Aldi, Publix, Food Lion, Dollar General, Target, Whole Foods, Lidl). A parked Walmart miss warns and does **not** fail the job | Scan ranked chain lines first. A Walmart `[walmart] detail` line can say `page: skipped (Flipp only)` |
 | **Playwright / headless deps on Linux** | Kroger scrape fallback fails with browser launch errors | Host: `playwright install-deps`. **Ingest image:** deps baked in |
 | **No interactive prompts in scheduled path** | ✅ None found — safe for no-TTY cron | — |
 | **Parent wrapper does not load `.env.local` before `ensure-test-db`** | ✅ Child TS scripts load it; DB URL defaults match compose | Ingest container: pass env explicitly in Custom App YAML |

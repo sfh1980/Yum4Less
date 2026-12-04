@@ -1,4 +1,9 @@
 import {
+  FIXTURE_CHAIN_MEMBERSHIP,
+  isShopperRankedChain,
+  type ChainMembershipSnapshot,
+} from "@/lib/chain-membership";
+import {
   buildDirectionalRolloutNote,
   inferShopperBannerDisplayName,
   inferStoreChainFromCatalog,
@@ -36,6 +41,9 @@ export type ProviderRolloutEntry = {
   priority: 1 | 2 | 3 | 4 | 5 | 99;
   note: string;
 };
+
+export const PLANNING_ONLY_ROLLOUT_NOTE =
+  "Shown on the map for nearby planning — dinner price estimates are not available from this store yet.";
 
 export type WeeklyAdRolloutContext = {
   matchedIngredientCount: number;
@@ -85,8 +93,7 @@ const PROVIDER_ROLLOUT: Record<StoreChain, ProviderRolloutEntry> = {
     status: "coming-soon",
     recommendationEnabled: false,
     priority: 5,
-    note:
-      "Shown on the map for nearby planning — dinner price estimates are not available from this store yet.",
+    note: PLANNING_ONLY_ROLLOUT_NOTE,
   },
   "food-lion": {
     chain: "food-lion",
@@ -111,8 +118,7 @@ const PROVIDER_ROLLOUT: Record<StoreChain, ProviderRolloutEntry> = {
     status: "coming-soon",
     recommendationEnabled: false,
     priority: 99,
-    note:
-      "Shown on the map for nearby planning — dinner price estimates are not available from this store yet.",
+    note: PLANNING_ONLY_ROLLOUT_NOTE,
   },
   "dollar-general": {
     chain: "dollar-general",
@@ -145,10 +151,45 @@ const PROVIDER_ROLLOUT: Record<StoreChain, ProviderRolloutEntry> = {
     status: "coming-soon",
     recommendationEnabled: false,
     priority: 99,
-    note:
-      "Shown on the map for nearby planning — dinner price estimates are not available from this store yet.",
+    note: PLANNING_ONLY_ROLLOUT_NOTE,
   },
 };
+
+function isChainSpecificCatalogNote(entry: ProviderRolloutEntry): boolean {
+  return (
+    entry.note !== buildDirectionalRolloutNote(entry.label) &&
+    entry.note !== PLANNING_ONLY_ROLLOUT_NOTE
+  );
+}
+
+/**
+ * A chain that is not shopper-ranked, and has no chain-specific note, is
+ * planning-only. Lidl and Dollar General keep their ZIP-ad sentences.
+ */
+export function chainShowsPlanningOnlyNote(
+  chain: StoreChain,
+  membership: ChainMembershipSnapshot,
+): boolean {
+  if (isShopperRankedChain(membership, chain)) {
+    return false;
+  }
+  return !isChainSpecificCatalogNote(PROVIDER_ROLLOUT[chain]);
+}
+
+export function rolloutEntryForShopper(
+  rollout: ProviderRolloutEntry,
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
+): ProviderRolloutEntry {
+  if (!chainShowsPlanningOnlyNote(rollout.chain, membership)) {
+    return rollout;
+  }
+  return {
+    ...rollout,
+    status: "coming-soon",
+    recommendationEnabled: false,
+    note: PLANNING_ONLY_ROLLOUT_NOTE,
+  };
+}
 
 /**
  * Store-card note. Kroger-family banners keep the shared rollout, and the
@@ -165,33 +206,51 @@ export function shopperRolloutNoteForStore(
   return `${banner}${rollout.note.slice(rollout.label.length)}`;
 }
 
-export function getProviderRolloutForStore(storeName: string): ProviderRolloutEntry {
-  return PROVIDER_ROLLOUT[inferStoreChainFromName(storeName)];
+export function getProviderRolloutForStore(
+  storeName: string,
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
+): ProviderRolloutEntry {
+  return rolloutEntryForShopper(
+    PROVIDER_ROLLOUT[inferStoreChainFromName(storeName)],
+    membership,
+  );
 }
 
 export function getProviderRolloutForCatalogStore(
   store: Pick<CatalogStore, "id" | "name" | "sourceName"> | CatalogStoreChainInput,
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
 ): ProviderRolloutEntry {
-  return PROVIDER_ROLLOUT[inferStoreChainFromCatalog(store)];
+  return rolloutEntryForShopper(
+    PROVIDER_ROLLOUT[inferStoreChainFromCatalog(store)],
+    membership,
+  );
 }
 
 export function resolveProviderRolloutForStore(
   storeName: string,
   weeklyAdContext?: WeeklyAdRolloutContext,
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
 ): ProviderRolloutEntry {
-  return resolveProviderRolloutForBase(
-    getProviderRolloutForStore(storeName),
-    weeklyAdContext,
+  return rolloutEntryForShopper(
+    resolveProviderRolloutForBase(
+      PROVIDER_ROLLOUT[inferStoreChainFromName(storeName)],
+      weeklyAdContext,
+    ),
+    membership,
   );
 }
 
 export function resolveProviderRolloutForCatalogStore(
   store: Pick<CatalogStore, "id" | "name" | "sourceName"> | CatalogStoreChainInput,
   weeklyAdContext?: WeeklyAdRolloutContext,
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
 ): ProviderRolloutEntry {
-  return resolveProviderRolloutForBase(
-    getProviderRolloutForCatalogStore(store),
-    weeklyAdContext,
+  return rolloutEntryForShopper(
+    resolveProviderRolloutForBase(
+      PROVIDER_ROLLOUT[inferStoreChainFromCatalog(store)],
+      weeklyAdContext,
+    ),
+    membership,
   );
 }
 
@@ -243,23 +302,29 @@ function resolveProviderRolloutForBase(
 
 export function listResolvedProviderRollout(input?: {
   weeklyAdPromotionByChain?: Partial<Record<StoreChain, WeeklyAdRolloutContext>>;
+  membership?: ChainMembershipSnapshot;
 }): ProviderRolloutEntry[] {
-  return listProviderRollout().map((entry) => {
+  const membership = input?.membership ?? FIXTURE_CHAIN_MEMBERSHIP;
+  return listProviderCatalogRolloutChains().map((chain) => {
+    const entry = PROVIDER_ROLLOUT[chain];
     const weeklyAdContext = input?.weeklyAdPromotionByChain?.[entry.chain];
-    if (!weeklyAdContext?.weeklyAdPromotionPassed) {
-      return entry;
-    }
-
-    return {
-      ...entry,
-      status: "weekly-ad-preview" as const,
-      recommendationEnabled: true,
-      note: `${entry.label} meal prices can use saved sale prices when nearby stores have enough coverage. Totals are estimated—verify in store before checkout.`,
-    };
+    const resolved = !weeklyAdContext?.weeklyAdPromotionPassed
+      ? entry
+      : {
+          ...entry,
+          status: "weekly-ad-preview" as const,
+          recommendationEnabled: true,
+          note: `${entry.label} meal prices can use saved sale prices when nearby stores have enough coverage. Totals are estimated—verify in store before checkout.`,
+        };
+    return rolloutEntryForShopper(resolved, membership);
   });
 }
 
-export function listProviderRollout(): ProviderRolloutEntry[] {
-  return listProviderCatalogRolloutChains().map((chain) => PROVIDER_ROLLOUT[chain]);
+export function listProviderRollout(
+  membership: ChainMembershipSnapshot = FIXTURE_CHAIN_MEMBERSHIP,
+): ProviderRolloutEntry[] {
+  return listProviderCatalogRolloutChains().map((chain) =>
+    rolloutEntryForShopper(PROVIDER_ROLLOUT[chain], membership),
+  );
 }
 

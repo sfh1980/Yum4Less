@@ -10,6 +10,7 @@ import {
   type MarketDataSource,
 } from "@/lib/market-repository";
 import {
+  chainShowsPlanningOnlyNote,
   getProviderRolloutForCatalogStore,
   listResolvedProviderRollout,
   resolveProviderRolloutForCatalogStore,
@@ -22,6 +23,7 @@ import {
   FIXTURE_CHAIN_MEMBERSHIP,
   isShopperRankedChain,
   matchSaleFeedChainByName,
+  membershipFromShopperRankedIds,
   type ChainMembershipSnapshot,
 } from "@/lib/chain-membership";
 import { loadChainMembership } from "@/lib/chain-membership-repository";
@@ -411,18 +413,22 @@ export function buildNearbyStoresForSearch(
           nearbyChains,
           membership,
         });
-      const rollout = resolveProviderRolloutForCatalogStore(store, {
-        matchedIngredientCount: coverage.matchedIngredientCount,
-        usesWeeklyAdSource: coverage.usesWeeklyAdSource,
-        weeklyAdPromotionPassed,
-        ...(saleFeed ? { label: saleFeed.displayName } : {}),
-        krogerOfficialApiPromotionPassed:
-          rankedEligible &&
-          officialApiCoverage !== null &&
-          krogerOfficialApiPromotionGatesPass(officialApiCoverage),
-        freshOfficialApiMatchedCount:
-          officialApiCoverage?.freshMatchedIngredientCount ?? 0,
-      });
+      const rollout = resolveProviderRolloutForCatalogStore(
+        store,
+        {
+          matchedIngredientCount: coverage.matchedIngredientCount,
+          usesWeeklyAdSource: coverage.usesWeeklyAdSource,
+          weeklyAdPromotionPassed,
+          ...(saleFeed ? { label: saleFeed.displayName } : {}),
+          krogerOfficialApiPromotionPassed:
+            rankedEligible &&
+            officialApiCoverage !== null &&
+            krogerOfficialApiPromotionGatesPass(officialApiCoverage),
+          freshOfficialApiMatchedCount:
+            officialApiCoverage?.freshMatchedIngredientCount ?? 0,
+        },
+        membership,
+      );
       const krogerOfficialApiActive =
         baseRollout.chain === "kroger" &&
         officialApiCoverage !== null &&
@@ -431,11 +437,13 @@ export function buildNearbyStoresForSearch(
         ? officialApiCoverage.freshMatchedIngredientCount
         : coverage.matchedIngredientCount;
       const pricingSourceKind: NearbyStoreSummary["pricingSourceKind"] =
-        krogerOfficialApiActive
-          ? "official-online"
-          : coverage.usesWeeklyAdSource
-            ? "weekly-ad"
-            : "none";
+        chainShowsPlanningOnlyNote(rollout.chain, membership)
+          ? "none"
+          : krogerOfficialApiActive
+            ? "official-online"
+            : coverage.usesWeeklyAdSource
+              ? "weekly-ad"
+              : "none";
       return {
         id: store.id,
         name: formatStoreHeadlineWithOptionalSubtitle({
@@ -674,6 +682,7 @@ function buildMarketSummary(
     recommendationReadyStoreCount,
     providerRollout: listResolvedProviderRollout({
       weeklyAdPromotionByChain,
+      membership: membershipFromShopperRankedIds(mapDiscovery?.shopperRankedChainIds),
     }),
     providerStoreSearches,
     providerPricingPreviews,

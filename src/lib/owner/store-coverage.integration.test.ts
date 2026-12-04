@@ -37,10 +37,16 @@ describe("chain_registry and store_coverage (integration)", () => {
     expect(registry.find((row) => row.chainId === "lidl")?.shopperRanked).toBe(true);
     expect(registry.find((row) => row.chainId === "lidl")?.rolloutStage).toBe("ranked");
     expect(registry.find((row) => row.chainId === "lidl")?.weeklyAdEligible).toBe(true);
-    expect(registry.find((row) => row.chainId === "walmart")?.shopperRanked).toBe(true);
-    expect(registry.find((row) => row.chainId === "walmart")?.settingsSelectable).toBe(true);
-    expect(registry.find((row) => row.chainId === "walmart")?.promotionBlocked).toBe(false);
-    expect(registry.find((row) => row.chainId === "walmart")?.rolloutStage).toBe("ranked");
+    expect(registry.find((row) => row.chainId === "walmart")?.shopperRanked).toBe(false);
+    expect(registry.find((row) => row.chainId === "walmart")?.settingsSelectable).toBe(false);
+    expect(registry.find((row) => row.chainId === "walmart")?.promotionBlocked).toBe(true);
+    expect(registry.find((row) => row.chainId === "walmart")?.weeklyAdEligible).toBe(true);
+    expect(registry.find((row) => row.chainId === "walmart")?.saleDiscoveryStrategy).toBe(
+      "hybrid",
+    );
+    expect(registry.find((row) => row.chainId === "walmart")?.rolloutStage).toBe(
+      "map_context",
+    );
     expect(registry.find((row) => row.chainId === "dollar-general")?.shopperRanked).toBe(
       true,
     );
@@ -84,7 +90,7 @@ describe("chain_registry and store_coverage (integration)", () => {
     });
     expect(coverage.summaries.find((row) => row.chainId === "walmart")).toMatchObject({
       chainLabel: "Walmart",
-      rolloutStage: "ranked",
+      rolloutStage: "map_context",
     });
   });
 });

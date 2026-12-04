@@ -202,6 +202,18 @@ describe("migrationEffectPresent", () => {
       migrationEffectPresent("028", {
         ...db,
         tableExists: (name) => name === "chain_registry",
+        queryScalar: (sql) =>
+          sql.includes("chain_id = 'walmart'") &&
+          sql.includes("rollout_stage = 'map_context'") &&
+          sql.includes("sale_discovery_strategy = 'hybrid'")
+            ? "1"
+            : "0",
+      }),
+    ).toBe(true);
+    expect(
+      migrationEffectPresent("028", {
+        ...db,
+        tableExists: (name) => name === "chain_registry",
         queryScalar: () => "0",
       }),
     ).toBe(false);

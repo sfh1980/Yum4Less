@@ -1,3 +1,5 @@
+import { loadChainMembership } from "@/lib/chain-membership-repository";
+import { saleStrategySkipsRetailerPage } from "@/lib/chain-membership";
 import {
   emptyFlippWeeklyAdDiagnostics,
   formatFlippWeeklyAdDetail,
@@ -44,8 +46,13 @@ function formatWalmartFailureDetail(input: {
   diagnostics: FlippWeeklyAdDiagnostics;
   page?: WalmartWeeklyAdPageReport;
   parsedOffers: number;
+  skipRetailerPage?: boolean;
 }): string {
-  const pageText = input.page ? formatWalmartPageDetail(input.page) : "page: not tried";
+  const pageText = input.skipRetailerPage
+    ? "page: skipped (Flipp only)"
+    : input.page
+      ? formatWalmartPageDetail(input.page)
+      : "page: not tried";
   return `${formatFlippWeeklyAdDetail(input.diagnostics)}; ${pageText}; parsed ${input.parsedOffers}; grace=no (needs flippEmpty AND pageNoAd)`;
 }
 
@@ -89,6 +96,10 @@ async function ingestWalmartWeeklyAd(
   let flippDiagnostics: FlippWeeklyAdDiagnostics | undefined;
   let pageReport: WalmartWeeklyAdPageReport | undefined;
   let parsedOffers = 0;
+  const membership = await loadChainMembership();
+  const skipRetailerPage = saleStrategySkipsRetailerPage(
+    membership.saleDiscoveryStrategyByChainId?.walmart,
+  );
 
   try {
     const flippResult = await resolveFlippWeeklyAdOffersForChain({
@@ -109,9 +120,9 @@ async function ingestWalmartWeeklyAd(
     let captureHtml = "";
     let captureNetworkJsonBodies: string[] | undefined;
 
-    // Same shape as Food Lion: Flipp first; retailer HTML only when the feed is empty.
-    // Walmart keeps its own page fetcher/parser — do not share Food Lion's HTML path.
-    if (rawOffers.length === 0) {
+    // Flipp first. The retailer page runs only when the registry strategy is not
+    // the parked Flipp-only value. Walmart keeps its own page fetcher/parser.
+    if (rawOffers.length === 0 && !skipRetailerPage) {
       try {
         const pageFetch = await fetchWalmartWeeklyAdPage({ url: sourceUrl });
         pageReport = pageFetch.report;
@@ -162,14 +173,17 @@ async function ingestWalmartWeeklyAd(
           zipCode: input.zipCode,
         });
       }
-      const blockedNote = walmartPageAccessBlocked(pageReport) ? WALMART_BLOCKED_NOTE : "";
+      const blockedNote =
+        !skipRetailerPage && walmartPageAccessBlocked(pageReport) ? WALMART_BLOCKED_NOTE : "";
       captureWeeklyAdArtifacts({
         chain: "walmart",
         zipCode: input.zipCode,
         sourceUrl,
         html: captureHtml,
         networkJsonBodies: captureNetworkJsonBodies,
-        errorMessage: `Walmart Flipp lookup and direct page scrape returned no parseable weekly-ad offers.${blockedNote}`,
+        errorMessage: skipRetailerPage
+          ? "Walmart Flipp lookup returned no parseable weekly-ad offers. The retailer page was not requested."
+          : `Walmart Flipp lookup and direct page scrape returned no parseable weekly-ad offers.${blockedNote}`,
       });
 
       return {
@@ -181,11 +195,14 @@ async function ingestWalmartWeeklyAd(
         configured: true,
         fallbackUsed: true,
         offers: [],
-        message: `${label} could not load Walmart weekly-ad offers for ZIP ${input.zipCode} via Flipp syndicated feed or direct page scrape.${blockedNote}`,
+        message: skipRetailerPage
+          ? `${label} could not load Walmart weekly-ad offers for ZIP ${input.zipCode} via Flipp syndicated feed. The retailer page was not requested.`
+          : `${label} could not load Walmart weekly-ad offers for ZIP ${input.zipCode} via Flipp syndicated feed or direct page scrape.${blockedNote}`,
         failureDetail: formatWalmartFailureDetail({
           diagnostics: flippDiagnostics,
           page: pageReport,
           parsedOffers,
+          skipRetailerPage,
         }),
         fetchedAt,
         termsNote,
@@ -248,6 +265,7 @@ async function ingestWalmartWeeklyAd(
               diagnostics: flippDiagnostics,
               page: pageReport,
               parsedOffers,
+              skipRetailerPage,
             }),
           }
         : {}),

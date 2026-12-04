@@ -22,13 +22,16 @@ describe("dollar general dinner eligibility", () => {
         membership: FIXTURE_CHAIN_MEMBERSHIP,
       }),
     ).toBe(false);
+  });
+
+  it("still allows Dollar General dinners when the only other grocer is parked", () => {
     expect(
       isDinnerEligibleForNearbyMarket({
         chain: "dollar-general",
         nearbyChains: ["walmart", "dollar-general"],
         membership: FIXTURE_CHAIN_MEMBERSHIP,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("does not change dinner eligibility for other chains", () => {

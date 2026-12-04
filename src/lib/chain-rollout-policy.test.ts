@@ -145,7 +145,7 @@ describe("chain rollout policy", () => {
       expect.objectContaining({ required: false }),
     );
     expect(getCoordinateSanityPromotionRequirement("walmart").note).toContain(
-      "same weekly-ad coverage floors",
+      "map context",
     );
     expect(getCoordinateSanityPromotionRequirement("dollar-general").note).toContain(
       "no other ranked grocer",

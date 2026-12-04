@@ -357,6 +357,9 @@ export function fetchFailedNoteLines(
     return [];
   }
   return chains.flatMap((chain) => {
+    if (chain.shopperRanked === false) {
+      return [];
+    }
     if (chain.priceMissReason !== "fetch-failed") {
       return [];
     }
@@ -729,6 +732,38 @@ export function chainPriceExceptionsInNote(body: string): string[] {
   });
 }
 
+function isParkedMorningChain(chain: MorningChainPriceFact): boolean {
+  return chain.shopperRanked === false;
+}
+
+/** Parked chains stay off the missing-price count. A fresh flyer is its own line. */
+export function parkedMorningChainLines(
+  chains: readonly MorningChainPriceFact[],
+): string[] {
+  const parked = chains.filter(
+    (chain) =>
+      isParkedMorningChain(chain) &&
+      chain.admittedStore &&
+      chain.saleSource &&
+      chain.displayName.trim(),
+  );
+  const quietNames = parked
+    .filter((chain) => chain.freshOfficialCount + chain.freshFlyerCount <= 0)
+    .map((chain) => chain.displayName.trim())
+    .sort((left, right) => left.localeCompare(right));
+  const backOn = parked
+    .filter((chain) => chain.freshFlyerCount > 0)
+    .map(
+      (chain) =>
+        `${chain.displayName.trim()} has a Flipp ad again — consider turning it back on.`,
+    )
+    .sort((left, right) => left.localeCompare(right));
+  return [
+    ...(quietNames.length > 0 ? [`Parked (map only): ${quietNames.join(", ")}.`] : []),
+    ...backOn,
+  ];
+}
+
 export function describeMorningChainPrices(input: {
   chains: readonly MorningChainPriceFact[];
   priorExceptionNames: readonly string[] | null;
@@ -751,11 +786,16 @@ export function describeMorningChainPrices(input: {
   exceptionNames: string[];
   counted: number;
 } {
+  const parkedLines = parkedMorningChainLines(input.chains);
   const counted = input.chains.filter(
-    (chain) => chain.admittedStore && chain.saleSource && chain.displayName.trim(),
+    (chain) =>
+      chain.admittedStore &&
+      chain.saleSource &&
+      chain.displayName.trim() &&
+      !isParkedMorningChain(chain),
   );
   if (counted.length === 0) {
-    return { lines: [], needsAttention: false, exceptionNames: [], counted: 0 };
+    return { lines: parkedLines, needsAttention: false, exceptionNames: [], counted: 0 };
   }
 
   const graceLimit = input.noFlyerGraceNights ?? readNoFlyerGraceNights();
@@ -784,7 +824,7 @@ export function describeMorningChainPrices(input: {
 
   if (summary.length === 0) {
     return {
-      lines: graceLines,
+      lines: [...graceLines, ...parkedLines],
       needsAttention: graceNeedsYou,
       exceptionNames: [],
       counted: 0,
@@ -875,7 +915,12 @@ export function describeMorningChainPrices(input: {
     const noun = count === 1 ? "chain" : "chains";
     const verb = count === 1 ? "has" : "have";
     return {
-      lines: [`All ${count} ${noun} ${verb} prices from the last day.`, ...extra, ...graceLines],
+      lines: [
+        `All ${count} ${noun} ${verb} prices from the last day.`,
+        ...extra,
+        ...graceLines,
+        ...parkedLines,
+      ],
       needsAttention: dropNeedsYou || thinNeedsYou || fellNeedsYou || graceNeedsYou,
       exceptionNames: [],
       counted: count,
@@ -892,6 +937,7 @@ export function describeMorningChainPrices(input: {
       `${missing} of ${total} ${total === 1 ? "chain" : "chains"} ${verb} missing prices from the last day${again}.`,
       ...extra,
       ...graceLines,
+      ...parkedLines,
     ],
     needsAttention:
       repeated.length > 0 || dropNeedsYou || thinNeedsYou || fellNeedsYou || graceNeedsYou,

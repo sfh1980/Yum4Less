@@ -10,12 +10,12 @@ describe("isWeeklyAdFailLoudChain", () => {
     expect(isWeeklyAdFailLoudChain(undefined)).toBe(true);
   });
 
-  it("keeps Kroger, Aldi, Publix, Food Lion, Walmart, and Dollar General fail-loud", () => {
+  it("keeps ranked chains fail-loud and treats parked Walmart as fail-soft", () => {
     expect(isWeeklyAdFailLoudChain("kroger")).toBe(true);
     expect(isWeeklyAdFailLoudChain("aldi")).toBe(true);
     expect(isWeeklyAdFailLoudChain("publix")).toBe(true);
     expect(isWeeklyAdFailLoudChain("food-lion")).toBe(true);
-    expect(isWeeklyAdFailLoudChain("walmart")).toBe(true);
+    expect(isWeeklyAdFailLoudChain("walmart")).toBe(false);
     expect(isWeeklyAdFailLoudChain("dollar-general")).toBe(true);
     expect(isWeeklyAdFailLoudChain("lidl")).toBe(true);
     expect(isWeeklyAdFailLoudChain("target")).toBe(true);
@@ -136,7 +136,7 @@ describe("shouldFailWeeklyAdIngestExit", () => {
     ).toBe(false);
   });
 
-  it("does not fail the night for a no-flyer chain, and still fails when another chain errors", () => {
+  it("does not fail the night for a parked Walmart error, and still fails when another chain errors", () => {
     expect(
       shouldFailWeeklyAdIngestExit({
         results: [
@@ -151,11 +151,11 @@ describe("shouldFailWeeklyAdIngestExit", () => {
         results: [{ status: "error", chain: "walmart" }],
         syncSummaries: [{ failedCount: 0, chain: "walmart" }],
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldFailWeeklyAdIngestExit({
         results: [
-          { status: "live", chain: "walmart" },
+          { status: "error", chain: "walmart" },
           { status: "error", chain: "publix" },
         ],
         syncSummaries: [

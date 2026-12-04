@@ -414,7 +414,7 @@ export function getCoordinateSanityPromotionRequirement(
     case "walmart":
       return {
         required: false,
-        note: `${chain} uses the same weekly-ad coverage floors as other ranked banners; coordinate sanity is tracked as a catalog audit.`,
+        note: "Walmart is map context until a flyer feed carries it again. Coordinate sanity is a catalog audit.",
       };
     case "dollar-general":
       return {

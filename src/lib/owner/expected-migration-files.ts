@@ -52,4 +52,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "045_weekly_ad_run_stats.sql",
   "046_area_interest.sql",
   "047_osm_grocery_places.sql",
+  "048_park_walmart.sql",
 ] as const;

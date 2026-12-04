@@ -60,8 +60,8 @@ describe("filterSettingsSelectableStores", () => {
       "aldi-1",
       "publix-1",
       "food-lion-1",
-      "walmart-1",
       "lidl-1",
+      "walmart-1",
     ]);
   });
 
