@@ -35,6 +35,7 @@ import {
   describeAddSkipLine,
   type MorningChainPriceFact,
 } from "@/lib/owner/morning-report";
+import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
 import { OSM_OVERPASS_DISABLED_MESSAGE } from "@/lib/osm-food-retail-discovery";
 
 function priceChain(
@@ -401,6 +402,19 @@ describe("morning report", () => {
     expect(kept.body).toContain(OSM_OVERPASS_DISABLED_MESSAGE);
     expect(kept.needsAttention).toBe(false);
     expect(kept.body.endsWith("Nothing needs you.")).toBe(true);
+  });
+
+  it("says stores come from the grocery file instead of lookup turned off", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      storeLookupTurnedOff: true,
+      groceryFileIsStoreSource: true,
+    });
+    expect(note.body).toContain(GROCERY_FILE_STORE_SOURCE_MESSAGE);
+    expect(note.body).not.toContain(OSM_OVERPASS_DISABLED_MESSAGE);
+    expect(note.needsAttention).toBe(false);
+    expect(note.body.endsWith("Nothing needs you.")).toBe(true);
   });
 
   it("names a missed recipe import without failing the night or needing you", () => {

@@ -43,6 +43,7 @@ import {
 import {
   buildOsmCatalogStoreId,
   discoverFoodRetailStoresNearLocation,
+  isOsmOverpassDisabled,
   isSyntheticFixtureOsmNumericId,
   OSM_MAP_CATALOG_SOURCE,
   OSM_MAP_FIXTURE_SOURCE,
@@ -1408,44 +1409,67 @@ export async function syncUniversalMapCatalogForZip(input: {
     zipCode: input.zipCode,
   });
 
-  const discovery = await discoverFoodRetailStoresNearLocation({
-    latitude: locationResult.location.latitude,
-    longitude: locationResult.location.longitude,
-    radiusMiles,
-    zipCode: input.zipCode,
-    useFixture: input.useFixture,
-  });
-  const fencedDiscoveryStores = discovery.stores.filter((store) => {
-    if (!isKeptGroceryBuilding(store)) {
-      return false;
-    }
-    return storePassesIngestFence({
-      latitude: store.latitude,
-      longitude: store.longitude,
+  const fixtureRequested =
+    input.useFixture === true || process.env.YUM4LESS_MAP_CATALOG_FIXTURE === "1";
+  const groceryFileIsStoreSource = isOsmOverpassDisabled() && !fixtureRequested;
+
+  let fencedDiscoveryStores: OsmDiscoveredFoodRetailStore[] = [];
+  let osmUpserted = 0;
+  let osmMessage = "";
+  let useFixtureIdentity = fixtureRequested;
+
+  if (groceryFileIsStoreSource) {
+    const { fillActiveZipFromGroceryFile } = await import("@/lib/grocery-file-catalog");
+    const filled = await fillActiveZipFromGroceryFile({
       center: locationResult.location,
       fence: {
         ingestMiles: radiusMiles,
         geometry: fence.geometry,
       },
     });
-  });
-
-  const useFixtureIdentity =
-    input.useFixture === true || discovery.source === "fixture";
-  const osmStores = fencedDiscoveryStores.map((store) =>
-    buildOsmCatalogStore(store, { fixture: useFixtureIdentity }),
-  );
-  if (useFixtureIdentity) {
-    const { enforceFixtureOsmCatalogWrites } = await import(
-      "@/lib/fixture-ingest-policy"
+    fencedDiscoveryStores = filled.discovered;
+    osmUpserted = filled.upserted;
+    osmMessage = filled.message;
+  } else {
+    const discovery = await discoverFoodRetailStoresNearLocation({
+      latitude: locationResult.location.latitude,
+      longitude: locationResult.location.longitude,
+      radiusMiles,
+      zipCode: input.zipCode,
+      useFixture: input.useFixture,
+    });
+    fencedDiscoveryStores = discovery.stores.filter((store) => {
+      if (!isKeptGroceryBuilding(store)) {
+        return false;
+      }
+      return storePassesIngestFence({
+        latitude: store.latitude,
+        longitude: store.longitude,
+        center: locationResult.location,
+        fence: {
+          ingestMiles: radiusMiles,
+          geometry: fence.geometry,
+        },
+      });
+    });
+    useFixtureIdentity =
+      input.useFixture === true || discovery.source === "fixture";
+    const osmStores = fencedDiscoveryStores.map((store) =>
+      buildOsmCatalogStore(store, { fixture: useFixtureIdentity }),
     );
-    enforceFixtureOsmCatalogWrites(osmStores, process.env, { force: true });
-  }
-  const osmUpserted = await upsertCatalogStores(osmStores, {
-    preserveRankedSources: true,
-  });
-  if (!useFixtureIdentity) {
-    await ensureMapOnlyChains(fencedDiscoveryStores.map((store) => store.name));
+    if (useFixtureIdentity) {
+      const { enforceFixtureOsmCatalogWrites } = await import(
+        "@/lib/fixture-ingest-policy"
+      );
+      enforceFixtureOsmCatalogWrites(osmStores, process.env, { force: true });
+    }
+    osmUpserted = await upsertCatalogStores(osmStores, {
+      preserveRankedSources: true,
+    });
+    osmMessage = discovery.message;
+    if (!useFixtureIdentity) {
+      await ensureMapOnlyChains(fencedDiscoveryStores.map((store) => store.name));
+    }
   }
 
   let rankedUpserted = 0;
@@ -1511,7 +1535,7 @@ export async function syncUniversalMapCatalogForZip(input: {
     osmUpserted,
     rankedUpserted,
     publixUpserted,
-    osmMessage: discovery.message,
+    osmMessage,
     publixMessage,
   };
 }
