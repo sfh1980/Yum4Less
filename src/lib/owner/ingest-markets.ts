@@ -28,7 +28,12 @@ import {
   storePassesIngestFence,
 } from "@/lib/market-ingest-fence";
 import { discoverMapContextStores } from "@/lib/map-context-discovery";
-import { OSM_OVERPASS_DISABLED_MESSAGE } from "@/lib/osm-food-retail-discovery";
+import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
+import { readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
+import {
+  isOsmOverpassDisabled,
+  OSM_OVERPASS_DISABLED_MESSAGE,
+} from "@/lib/osm-food-retail-discovery";
 import {
   formatDensityHeadline,
   formatOmittedPinsNotice,
@@ -111,6 +116,8 @@ async function previewNearbyStores(input: {
   warnings: string[];
   admission: OwnerMarketAdmission;
   lookupTurnedOff: boolean;
+  groceryFileIsStoreSource: boolean;
+  groceryFileFencePinCount: number;
   zctaGeometry: GeoJsonGeometry | null;
 }> {
   const warnings: string[] = [];
@@ -123,28 +130,48 @@ async function previewNearbyStores(input: {
   let osmStores: OwnerMarketPreviewOsmCandidate[] = [];
   let osmLookupFailed = false;
   let lookupTurnedOff = false;
+  const groceryFileIsStoreSource = isOsmOverpassDisabled();
 
-  try {
-    const discovery = await Promise.race([
-      discoverMapContextStores({
-        latitude: input.latitude,
-        longitude: input.longitude,
-        radiusMiles: OWNER_MARKET_PREVIEW_RADIUS_MILES,
-        zipCode: input.zipCode,
-        includeSnap: false,
-      }),
-      new Promise<never>((_, reject) => {
-        setTimeout(() => {
-          reject(new Error("store-preview-timeout"));
-        }, OWNER_MARKET_PREVIEW_TIMEOUT_MS);
-      }),
-    ]);
-    osmStores = discovery.stores;
-    lookupTurnedOff = discovery.sources.some(
-      (source) => source.message === OSM_OVERPASS_DISABLED_MESSAGE,
-    );
-  } catch {
-    osmLookupFailed = true;
+  if (groceryFileIsStoreSource) {
+    const grocery = await readOsmGroceryPlacesNear({
+      latitude: input.latitude,
+      longitude: input.longitude,
+      radiusMiles: OWNER_MARKET_PREVIEW_RADIUS_MILES,
+    });
+    osmStores = grocery.places.map((place) => ({
+      id: place.id,
+      name: place.name,
+      kind: place.kind,
+      city: place.city,
+      state: place.state,
+      latitude: place.latitude,
+      longitude: place.longitude,
+      sourceName: place.sourceName,
+    }));
+    lookupTurnedOff = true;
+  } else {
+    try {
+      const discovery = await Promise.race([
+        discoverMapContextStores({
+          latitude: input.latitude,
+          longitude: input.longitude,
+          radiusMiles: OWNER_MARKET_PREVIEW_RADIUS_MILES,
+          zipCode: input.zipCode,
+          includeSnap: false,
+        }),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => {
+            reject(new Error("store-preview-timeout"));
+          }, OWNER_MARKET_PREVIEW_TIMEOUT_MS);
+        }),
+      ]);
+      osmStores = discovery.stores;
+      lookupTurnedOff = discovery.sources.some(
+        (source) => source.message === OSM_OVERPASS_DISABLED_MESSAGE,
+      );
+    } catch {
+      osmLookupFailed = true;
+    }
   }
 
   const osmAsCatalog: CatalogStore[] = osmStores.map((store, index) => ({
@@ -269,7 +296,9 @@ async function previewNearbyStores(input: {
     warnings.unshift(omittedNotice);
   }
 
-  if (lookupTurnedOff) {
+  if (groceryFileIsStoreSource) {
+    warnings.push(GROCERY_FILE_STORE_SOURCE_MESSAGE);
+  } else if (lookupTurnedOff) {
     warnings.push(OSM_OVERPASS_DISABLED_MESSAGE);
   } else if (stores.length === 0) {
     warnings.push(
@@ -321,11 +350,27 @@ async function previewNearbyStores(input: {
 
   return {
     lookupTurnedOff,
+    groceryFileIsStoreSource,
+    groceryFileFencePinCount: ingestPins.length,
     stores,
     warnings,
     admission,
     zctaGeometry: zcta.ok ? zcta.geometry : null,
   };
+}
+
+export function formatGroceryFileCheckHeadline(input: {
+  zipCode: string;
+  city: string;
+  state: string;
+  densityClass: string | null;
+  ingestMiles: number;
+  pinCount: number;
+  alreadyActive?: boolean;
+}): string {
+  const density = input.densityClass ?? "density not saved";
+  const active = input.alreadyActive ? " · already active" : "";
+  return `${input.zipCode} · ${input.city}, ${input.state} · ${density} · ${input.ingestMiles} mi · ${input.pinCount} grocery-file pins · ${GROCERY_FILE_STORE_SOURCE_MESSAGE}${active}`;
 }
 
 function previewHasShopperRankedV1Chain(
@@ -381,8 +426,17 @@ export async function inspectOwnerIngestMarket(
   const alreadyActive = existing?.status === "active";
   const admission: OwnerMarketAdmission = {
     ...nearby.admission,
-    headline:
-      nearby.lookupTurnedOff || !nearby.admission.densityClass
+    headline: nearby.groceryFileIsStoreSource
+      ? formatGroceryFileCheckHeadline({
+          zipCode,
+          city: resolved.location.city,
+          state: resolved.location.state,
+          densityClass: existing?.densityClass ?? null,
+          ingestMiles: nearby.admission.ingestMiles,
+          pinCount: nearby.groceryFileFencePinCount,
+          alreadyActive,
+        })
+      : nearby.lookupTurnedOff || !nearby.admission.densityClass
         ? `${zipCode} · ${resolved.location.city}, ${resolved.location.state} · ${OSM_OVERPASS_DISABLED_MESSAGE}${alreadyActive ? " · already active" : ""}`
         : formatDensityHeadline({
             zipCode,

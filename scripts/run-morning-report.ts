@@ -312,7 +312,7 @@ export async function runMorningReport(): Promise<void> {
           dropAlertShare: readMorningDropAlertShare(),
         }
       : {}),
-    storeLookupTurnedOff: isOsmOverpassDisabled(),
+    groceryFileIsStoreSource: isOsmOverpassDisabled(),
     recipeImportFailed,
     recipeImportPriorMisses,
     recipeImportNeedsYouAfter,

@@ -319,6 +319,12 @@ describe("weekly ad ingestion service", () => {
     );
     admittingZipCodesByStoreId.set("priced-store-40", ["23005", "28269"]);
     admittingZipCodesByStoreId.set(outsider.id, ["28269"]);
+    const groceryFileOnly = {
+      id: "osm-node-28269001",
+      name: "Aldi grocery file",
+      chain: "aldi" as const,
+    };
+    admittingZipCodesByStoreId.set(groceryFileOnly.id, ["28269"]);
     const flyerCluster: WeeklyAdIngestFlyerCluster = {
       activeZipCodes: [...clusterZips, "28269"],
       touchingByActiveZip: new Map<string, readonly string[]>([
@@ -332,7 +338,7 @@ describe("weekly ad ingestion service", () => {
     };
 
     await runWeeklyAdIngestionForStores({
-      nearbyStores: [...pricedStores, outsider],
+      nearbyStores: [...pricedStores, outsider, groceryFileOnly],
       zipCode: "23005",
       persistToDatabase: true,
       flyerCluster,
@@ -343,6 +349,7 @@ describe("weekly ad ingestion service", () => {
     );
     expect(syncedStoreIds).toHaveLength(40);
     expect(syncedStoreIds).not.toContain("other-cluster-store");
+    expect(syncedStoreIds).not.toContain("osm-node-28269001");
     expect(syncedStoreIds).toEqual(expect.arrayContaining(pricedStores.map((store) => store.id)));
 
     purgeSpy.mockRestore();

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { ActiveMarketRow } from "@/lib/active-markets";
+import type { AreaReadinessZip } from "@/lib/owner/area-readiness";
 import { OwnerMarketCoverageMap } from "@/components/owner/owner-market-coverage-map";
 import type { GeoJsonGeometry } from "@/lib/geo/point-in-polygon";
 import {
@@ -83,6 +84,8 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
   const [reach, setReach] = useState<MarketReachState | undefined>();
   const [loadingReach, setLoadingReach] = useState(false);
   const [reachError, setReachError] = useState<string | undefined>();
+  const [readinessAreas, setReadinessAreas] = useState<AreaReadinessZip[]>([]);
+  const [readinessNotice, setReadinessNotice] = useState<string | undefined>();
 
   const mapShades = useMemo(() => {
     const listed = coverageShades.filter(
@@ -124,15 +127,39 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
       if (!response.ok || !json.ok) {
         setMarkets([]);
         setCoverageShades([]);
+        setReadinessAreas([]);
         setListNotice(json.error ?? "Ingest markets could not be loaded.");
         return;
       }
       setMarkets(json.markets ?? []);
       setCoverageShades(json.coverageShades ?? []);
       setListNotice(undefined);
+      try {
+        const readinessResponse = await fetch("/api/owner/area-readiness", {
+          headers: authHeaders(adminKey),
+          cache: "no-store",
+        });
+        const readinessJson = (await readinessResponse.json()) as {
+          ok?: boolean;
+          areas?: AreaReadinessZip[];
+          notice?: string;
+          error?: string;
+        };
+        if (!readinessResponse.ok || !readinessJson.ok) {
+          setReadinessAreas([]);
+          setReadinessNotice(readinessJson.error ?? "Area readiness could not be loaded.");
+        } else {
+          setReadinessAreas(readinessJson.areas ?? []);
+          setReadinessNotice(readinessJson.notice);
+        }
+      } catch {
+        setReadinessAreas([]);
+        setReadinessNotice("Area readiness could not be loaded.");
+      }
     } catch {
       setMarkets([]);
       setCoverageShades([]);
+      setReadinessAreas([]);
       setListNotice("Ingest markets could not be loaded.");
     } finally {
       setLoadingList(false);
@@ -315,6 +342,55 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
         never see it).
       </p>
       <p className="panel-copy">{overlayNotice}</p>
+      <h3 className="owner-coverage-caption">Area readiness</h3>
+      <p className="panel-copy">
+        Read-only. Density and radius are the fence this ZIP already uses.
+        Store counts are grocery-file pins inside that fence. Same ad as
+        anchor stays unchecked until a later pass.
+      </p>
+      {readinessNotice ? (
+        <p className="panel-copy" role="status">
+          {readinessNotice}
+        </p>
+      ) : null}
+      {!loadingList && readinessAreas.length === 0 ? (
+        <p className="panel-copy">No active ZIPs on the readiness report.</p>
+      ) : null}
+      {readinessAreas.map((area) => (
+        <section key={area.zipCode} aria-label={`${area.zipCode} readiness`}>
+          <h3>
+            {area.zipCode} · {area.densityClass ?? "density not saved"} · {area.radiusMiles} mi
+            {" · "}
+            {area.groceryPinCount} grocery-file pins · {area.storeCount} stores rows · {area.cluster}
+          </h3>
+          <table className="owner-coverage-table">
+            <thead>
+              <tr>
+                <th>Chain</th>
+                <th>Grocery pins</th>
+                <th>Stores rows</th>
+                <th>Adapter</th>
+                <th>Fresh price rows</th>
+                <th>Same ad as anchor</th>
+                <th>Gap</th>
+              </tr>
+            </thead>
+            <tbody>
+              {area.chains.map((chain) => (
+                <tr key={`${area.zipCode}-${chain.chainId}`}>
+                  <td>{chain.displayName}</td>
+                  <td>{chain.pinCount}</td>
+                  <td>{chain.storeCount}</td>
+                  <td>{chain.adapter}</td>
+                  <td>{chain.freshPriceRows}</td>
+                  <td>{chain.sameAdAsAnchor}</td>
+                  <td>{chain.gap ?? ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
       {listNotice ? (
         <p className="panel-copy" role="status">
           {listNotice}

@@ -10,6 +10,7 @@ const discoverMapContextStores = vi.fn();
 const rememberIngestZipGeocode = vi.fn();
 const listCatalogStoresNearLocation = vi.fn();
 const resolveZctaGeometry = vi.fn();
+const readOsmGroceryPlacesNear = vi.fn();
 
 vi.mock("@/lib/active-markets", () => ({
   isMissingActiveMarketsSchema: (error: unknown) =>
@@ -44,6 +45,10 @@ vi.mock("@/lib/zip-geocode-cache", () => ({
   rememberIngestZipGeocode: (...args: unknown[]) => rememberIngestZipGeocode(...args),
 }));
 
+vi.mock("@/lib/osm-grocery-places", () => ({
+  readOsmGroceryPlacesNear: (...args: unknown[]) => readOsmGroceryPlacesNear(...args),
+}));
+
 const {
   parseOwnerMarketZipInput,
   inspectOwnerIngestMarket,
@@ -67,6 +72,13 @@ function geocodeOk(zipCode = "23220"): ZipLookupResult {
 }
 
 describe("owner ingest markets", () => {
+  const originalOverpass = process.env.YUM4LESS_OSM_OVERPASS_DISABLED;
+
+  beforeEach(() => {
+    delete process.env.YUM4LESS_OSM_OVERPASS_DISABLED;
+    readOsmGroceryPlacesNear.mockResolvedValue({ places: [], hiddenIds: [] });
+  });
+
   afterEach(() => {
     readIngestMarket.mockReset();
     upsertActiveMarket.mockReset();
@@ -76,6 +88,12 @@ describe("owner ingest markets", () => {
     saveMarketDensity.mockReset();
     listCatalogStoresNearLocation.mockReset();
     resolveZctaGeometry.mockReset();
+    readOsmGroceryPlacesNear.mockReset();
+    if (originalOverpass === undefined) {
+      delete process.env.YUM4LESS_OSM_OVERPASS_DISABLED;
+    } else {
+      process.env.YUM4LESS_OSM_OVERPASS_DISABLED = originalOverpass;
+    }
   });
 
   beforeEach(() => {
@@ -524,6 +542,71 @@ describe("owner ingest markets", () => {
         notes: "Activated by the morning job",
       }),
     );
+    expect(saveMarketDensity).not.toHaveBeenCalled();
+  });
+
+  it("previews grocery-file pins inside the fence and does not save density", async () => {
+    process.env.YUM4LESS_OSM_OVERPASS_DISABLED = "1";
+    resolveZipLocation.mockResolvedValue(geocodeOk("28269"));
+    readIngestMarket.mockResolvedValue({
+      zipCode: "28269",
+      status: "active",
+      priority: 100,
+      source: "ops",
+      latitude: 35.33,
+      longitude: -80.79,
+      notes: null,
+      densityClass: "rural",
+      ingestMiles: 26,
+      updatedAt: "2026-10-21T12:00:00.000Z",
+    });
+    readOsmGroceryPlacesNear.mockResolvedValue({
+      places: [
+        {
+          id: "osm-node-1",
+          name: "Food Lion",
+          kind: "grocery",
+          city: "Charlotte",
+          state: "NC",
+          latitude: 37.5467,
+          longitude: -77.4366,
+          sourceName: "osm-extract",
+          sourceStoreId: "osm-node-1",
+        },
+        {
+          id: "osm-node-2",
+          name: "Kroger",
+          kind: "grocery",
+          city: "Charlotte",
+          state: "NC",
+          latitude: 37.55,
+          longitude: -77.44,
+          sourceName: "osm-extract",
+          sourceStoreId: "osm-node-2",
+        },
+      ],
+      hiddenIds: [],
+    });
+
+    const inspected = await inspectOwnerIngestMarket("28269");
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    expect(discoverMapContextStores).not.toHaveBeenCalled();
+    expect(inspected.result.lookupTurnedOff).toBe(true);
+    expect(inspected.result.admission.headline).toContain("rural");
+    expect(inspected.result.admission.headline).toContain("26 mi");
+    expect(inspected.result.admission.headline).toContain("2 grocery-file pins");
+    expect(inspected.result.admission.headline).toContain("Stores come from the grocery file.");
+    expect(inspected.result.warnings).toContain("Stores come from the grocery file.");
+    expect(inspected.result.warnings).not.toContain(
+      "Store lookup was turned off on purpose.",
+    );
+    expect(inspected.result.stores.map((store) => store.name).sort()).toEqual([
+      "Food Lion",
+      "Kroger",
+    ]);
     expect(saveMarketDensity).not.toHaveBeenCalled();
   });
 });
