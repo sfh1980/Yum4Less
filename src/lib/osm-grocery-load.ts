@@ -93,8 +93,9 @@ export function groceryPlaceKind(shopTag: string, _name: string): StoreKind {
 /**
  * Shared grocery keep rule.
  * Convenience and fuel stay out unless a weekly-ad adapter chain matches
- * (fuel never matches). A department store or variety store is kept only
- * when that same rule matches the name or brand.
+ * (fuel never matches). That chain-name keep applies only when a shop tag
+ * is present. A department store or variety store is kept only when the
+ * name or brand matches and the shop tag is there.
  */
 export function explainOsmGrocerySkip(input: {
   tags: Record<string, string>;
@@ -192,7 +193,11 @@ export function placesFromOsmElements(input: {
       rememberSkip(counts, reason);
       return;
     }
-    const shopTag = tags.shop.trim();
+    const shopTag = tags.shop?.trim() ?? "";
+    if (!shopTag) {
+      rememberSkip(counts, "other");
+      return;
+    }
     const locality = resolveOsmAddressLocality(tags);
     places.push({
       id: buildOsmCatalogStoreId({

@@ -11,6 +11,7 @@ import {
   resolveOsmAddressLocality,
   resolveOsmFoodRetailDisplayName,
   resolveOverpassEndpoints,
+  shouldKeepGroceryMapPin,
   shouldKeepOsmFoodRetailShop,
 } from "@/lib/osm-food-retail-discovery";
 import { getProviderRolloutForStore } from "@/lib/provider-rollout";
@@ -207,6 +208,48 @@ describe("osm food retail discovery", () => {
     expect(shouldKeepOsmFoodRetailShop("greengrocer", "Fixture Greens")).toBe(true);
     expect(shouldKeepOsmFoodRetailShop("wholesale", "Fixture Wholesale")).toBe(true);
     expect(isTargetGroceryBannerName("Target Optical")).toBe(false);
+  });
+
+  it("keeps a weekly-ad chain name only when a shop tag is present", () => {
+    expect(shouldKeepGroceryMapPin({ name: "Food Lion" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ name: "Food Lion", brand: "Food Lion" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ name: "Target", amenity: "pharmacy" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ shopTag: "supermarket", name: "Food Lion" })).toBe(true);
+    expect(shouldKeepGroceryMapPin({ shopTag: "variety_store", name: "Dollar General" })).toBe(true);
+    expect(shouldKeepGroceryMapPin({ shopTag: "department_store", name: "Target" })).toBe(true);
+
+    const stores = parseOverpassElements({
+      elements: [
+        {
+          type: "way",
+          id: 800007,
+          center: { lat: 37.63, lon: -77.3 },
+          tags: { name: "Food Lion", building: "retail" },
+        },
+        {
+          type: "node",
+          id: 800008,
+          lat: 37.64,
+          lon: -77.29,
+          tags: { name: "Target", amenity: "pharmacy" },
+        },
+        {
+          type: "node",
+          id: 800009,
+          lat: 37.65,
+          lon: -77.28,
+          tags: { name: "Food Lion", shop: "supermarket" },
+        },
+        {
+          type: "node",
+          id: 800010,
+          lat: 37.66,
+          lon: -77.27,
+          tags: { name: "Dollar General", shop: "variety_store" },
+        },
+      ],
+    });
+    expect(stores.map((store) => store.osmId)).toEqual([800009, 800010]);
   });
 
   it("honors YUM4LESS_OSM_OVERPASS_URL as the first endpoint", () => {

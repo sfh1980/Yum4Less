@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-07, OSM loader shop tag)
+
+**This slice (branch `fix/osm-loader-shopless-shop`, not on yum4less.com):** A chain name or brand keeps a grocery pin only when the element has a shop tag. Any shop value is enough. A Food Lion building outline or an amenity-only Target, with no shop tag, is skipped and counted as other. The loader reads a missing shop tag as an empty string and skips that element instead of crashing. The same rule is what the loader, the old Overpass path, and the map read use. The grocery-file fill on the other branch calls that same function. No migration. No Overpass call. The osm extract filter, dinner floors, `shopper_ranked`, and classification were not changed. `npm test` **1646/1646**. Integration **80/80**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
+
 ## Resume (as of 2026-12-03, park Walmart)
 
 **This slice (branch `fix/park-walmart`, not on yum4less.com):** Owner decision 2026-12-03. Flipp has no Walmart flyer for 23005, and walmart.com returns a block page. Migration `048` parks Walmart as map context: `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, `weekly_ad_eligible` true, `rollout_stage` `map_context`. `sale_discovery_strategy` stays `hybrid`. The value `flipp` would add the chain to the sale-feed dinner path while it is still unranked. The night still asks Flipp. The retailer page is skipped while Walmart is not shopper-ranked, and the detail line says `page: skipped (Flipp only)`. A re-promote that sets `shopper_ranked` true tries the page again when Flipp is empty. A Walmart error does not exit 1. A chain that is not shopper-ranked, and whose catalog note is not chain-specific, shows the planning note and does not enter dinner totals. A parked chain with no prices is its own morning line. A fresh Flipp count on a parked chain adds one “consider turning it back on” line. Price floors, the no-flyer grace rule, classification, and other chains' status were not changed. Walmart rows and stores were not deleted. `npm test` **1644/1644**. Integration **79/79**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. A pass is not more dinners.
@@ -412,6 +416,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-07 — OSM loader skips a chain name with no shop tag
+
+**Theme:** `npx tsx scripts/load-osm-grocery.ts --dry-run` crashed on a named Food Lion outline that has no shop tag. The keep rule treated the chain name as enough to keep the element, then the loader called `tags.shop.trim()`.
+
+**Shipped:** Owner rule 3 keeps a weekly-ad chain name or brand only when a shop tag is present, whatever the value. No shop tag is not kept. Fuel and convenience still use their own skip counts. The loader uses `tags.shop?.trim() ?? ""` and, if that is empty after a keep decision, skips the element and counts it as other. The grocery-file fixture now includes a Food Lion way with no shop tag, a Food Lion supermarket, a Dollar General variety store, and an amenity-only Target. The earlier fixture never had a chain name without a shop tag, so the crash was not run.
+
+**Limits:** Not on yum4less.com until this branch is on master and the loader is run again by hand. No migration. No retailer, Flipp, or Overpass request. Supermarket, grocery, greengrocer, and wholesale still stay. Dollar General with `variety_store` and Target with `department_store` still stay. An empty grocery file still does not mark rows missing. The osm extract filter, dinner floors, `shopper_ranked`, and classification were not changed. A pass is not more dinners.
+
+**Evidence:** This session. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm test` **1646/1646** (280 files). `npm run test:integration` **80/80** (25 files) on `yum4less_test`. `npm run build` exit 0 (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. A first typecheck failed on stale `.next/types` left by another branch's `area-readiness` route. Those stubs were removed. Typecheck then passed, and it passed again after the build. E2e was not run. A local `--dry-run` of a fixture with a shopless Food Lion way, an amenity-only Target, a Food Lion supermarket, and a Dollar General variety store finished with Kept 2, Skipped other 2, and no rows written. No live retailer, Flipp, Overpass, or yum4less.com request.
 
 ### 2026-12-03 — Park Walmart as map context
 
@@ -3788,11 +3802,12 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-07 | **A weekly-ad chain name keeps a pin only when a shop tag is present.** Any shop value counts. A name or brand match with no shop tag is not kept and is counted as other, unless fuel or convenience already claimed it. The loader, the old Overpass path, the map read, and the grocery-file fill share that rule. A missing shop tag does not crash the loader. | **Active** (narrows the chain-name half of the 2026-12-02 grocery-pin row) |
 | 2026-12-03 | **Park Walmart as map context until Flipp carries it again.** `048` sets `rollout_stage` `map_context`, `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, and keeps `weekly_ad_eligible` true. `sale_discovery_strategy` stays `hybrid`. The value `flipp` would put the chain on the sale-feed dinner path. The night still asks Flipp. The retailer page is skipped while Walmart is not shopper-ranked. A re-promote tries the page again when Flipp is empty. `hybrid` does not decide that skip. A Walmart miss does not fail the job. A chain that is not shopper-ranked, and has no chain-specific note, shows the planning note and does not enter dinner totals. A parked chain with no prices is its own morning line, not a missing-price count. A fresh Flipp ad on a parked chain adds one “consider turning it back on” line. Re-promote with a new migration. Do not delete Walmart rows or stores. | **Active** (supersedes the ranked and fail-loud half of 2026-08-27) |
 | 2026-12-02 | **Next.js stays on 15.5.29.** 15.5.28 carried three moderate advisories (`GHSA-7qx7-33qx-rqx2`, `GHSA-f3mh-rxg3-f5g2`, `GHSA-pc58-hwjq-p385`). The pin is exact. `eslint-config-next` stays 15.5.18 until a lint or peer warning says otherwise. Do not `npm audit fix --force`. | **Active** |
 | 2026-12-02 | **The picomatch high-audit exception is removed.** `npm audit` and `npm audit --omit=dev` no longer report `GHSA-fc5q-39xc-vjpf`. The gate fails any high or critical advisory. | **Active** (supersedes the picomatch time-box in the 2026-11-17 row) |
 | 2026-12-02 | **Daily checks has a later backup schedule.** `47 13 * * *` is the second run. It skips and does not notify when this workflow already completed `verify` successfully today (UTC) on the same branch, using the built-in `GITHUB_TOKEN`. `20 9 * * *` and `workflow_dispatch` are unchanged. Runners stay `ubuntu-24.04`. | **Active** |
-| 2026-12-02 | **Store pins are grocery stores only.** Keep `shop` supermarket, grocery, greengrocer, and wholesale. Keep any other shop, including department_store, variety_store, and convenience, only when the name or OSM brand matches a chain that already has a weekly-ad adapter. Drop bakery, butcher, seafood, deli, confectionery, pastry, and everything else. Plain convenience stays hidden. Fuel stays hidden. Apply the same rule when the map reads existing rows. Do not delete those rows. The osm extract adds grocery and variety_store and drops the single-category shops. Convenience stays out of the extract because no current weekly-ad adapter is primarily a convenience store. | **Active** |
+| 2026-12-02 | **Store pins are grocery stores only.** Keep `shop` supermarket, grocery, greengrocer, and wholesale. Keep any other shop, including department_store, variety_store, and convenience, only when the name or OSM brand matches a chain that already has a weekly-ad adapter. Drop bakery, butcher, seafood, deli, confectionery, pastry, and everything else. Plain convenience stays hidden. Fuel stays hidden. Apply the same rule when the map reads existing rows. Do not delete those rows. The osm extract adds grocery and variety_store and drops the single-category shops. Convenience stays out of the extract because no current weekly-ad adapter is primarily a convenience store. | **Active** (chain-name keep requires a shop tag; see 2026-12-07) |
 | 2026-12-02 | **A Kroger-family store card uses the shopper banner in the note.** Harris Teeter stays Harris Teeter. The shared rollout and the Kroger adapter stay. | **Active** |
 | 2026-12-01 | **cross-spawn stays on the patched 7.1 line.** ESLint was installing 7.0.6, which is inside GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01). The override is 7.1.2. The picomatch exception does not cover this advisory. | **Active** |
 | 2026-11-26 | **A proved no-flyer night is a reason, not a failed night, for a limited streak.** Every source must answer normally and offer no current or upcoming flyer. The night records `flyer-not-published` and exits 0. `YUM4LESS_NO_FLYER_GRACE_NIGHTS` defaults to 2. The morning line does not say Needs you until the streak is longer. A failed, timed-out, blocked, or unexpected response still fails the night. The daytime retry is unchanged. The owner approved this one quieter case. No chain, ZIP, state, or city exception. | **Active** |
@@ -3994,6 +4009,11 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (OSM loader shop tag) | 2026-12-07 | **1646/1646** pass (280 files). |
+| `npm run typecheck` (same slice) | 2026-12-07 | **Pass** (`tsc --noEmit`, exit 0). Passed again after `npm run build`. |
+| `npm run lint` (same slice) | 2026-12-07 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-07 | **80/80** pass (25 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-07 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. |
 | `npm test` (park Walmart, page skip follows shopper_ranked) | 2026-12-04 | **1644/1644** pass (280 files). |
 | `npm run typecheck` (same slice) | 2026-12-04 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-04 | **Pass** (exit 0). |

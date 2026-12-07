@@ -89,7 +89,8 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * OSM `shop=*` values that are a grocery or a small grocer on their own.
- * Other shop values stay only when the name or brand matches a weekly-ad adapter.
+ * Any other shop value stays only when the name or brand matches a weekly-ad adapter.
+ * A missing shop tag does not stay, even when the name matches.
  */
 export const GROCERY_OSM_SHOP_TAG_ALLOWLIST = [
   "supermarket",
@@ -159,8 +160,11 @@ export function nameMatchesWeeklyAdAdapter(value: string | null | undefined): bo
 }
 
 /**
- * One keep rule for the grocery-file loader, Overpass discovery, and map read.
- * Fuel never stays. Convenience stays only when rule 3 matches a weekly-ad chain.
+ * One keep rule for the grocery-file loader, Overpass discovery, map read,
+ * and grocery-file fill.
+ * Fuel never stays. A weekly-ad chain name or brand (owner rule 3) keeps the
+ * pin only when a shop tag is present, whatever its value. No shop tag is not
+ * kept. Convenience stays only when that same rule matches.
  */
 export function classifyGroceryMapPin(input: {
   shopTag?: string | null;
@@ -182,7 +186,10 @@ export function classifyGroceryMapPin(input: {
   if (isAllowedGroceryOsmShopTag(shop)) {
     return "keep";
   }
-  if (nameMatchesWeeklyAdAdapter(input.name) || nameMatchesWeeklyAdAdapter(input.brand)) {
+  if (
+    shop &&
+    (nameMatchesWeeklyAdAdapter(input.name) || nameMatchesWeeklyAdAdapter(input.brand))
+  ) {
     return "keep";
   }
   if (shop === "convenience" || amenity === "convenience") {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDbPool, resetDbPoolForTests } from "@/lib/db";
-import { loadOsmGroceryFile } from "@/lib/osm-grocery-load";
+import { formatOsmGroceryLoadSummary, loadOsmGroceryFile } from "@/lib/osm-grocery-load";
 import { loadOsmGroceryPlacesNear, readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
 import { isOsmOverpassDisabled } from "@/lib/osm-food-retail-discovery";
 
@@ -217,5 +217,31 @@ describe("osm grocery loader", () => {
     );
     expect(marketsAfter.rows[0]?.count).toBe(marketsBefore.rows[0]?.count);
     expect(rankedAfter.rows[0]?.count).toBe(rankedBefore.rows[0]?.count);
+  });
+
+  it("dry-run counts a chain-named way with no shop tag and writes nothing", async () => {
+    const pool = getDbPool();
+    const filePath = writeFixture(
+      "shopless.osm",
+      file([
+        node(880130, "Food Lion", "supermarket"),
+        `<node id="880131" lat="35.32" lon="-80.84" timestamp="2026-11-01T00:00:00Z"/>`,
+        `<node id="880132" lat="35.3204" lon="-80.8404" timestamp="2026-11-01T00:00:00Z"/>`,
+        `<way id="880230" timestamp="2026-11-01T00:00:00Z"><nd ref="880131"/><nd ref="880132"/><tag k="name" v="Food Lion"/><tag k="building" v="retail"/></way>`,
+      ]),
+    );
+    const summary = await loadOsmGroceryFile({ filePath, dryRun: true });
+    const text = formatOsmGroceryLoadSummary(summary);
+    expect(summary.kept).toBe(1);
+    expect(summary.skippedOther).toBe(1);
+    expect(summary.wrote).toBe(false);
+    expect(summary.dryRun).toBe(true);
+    expect(text).toContain("Skipped other: 1");
+    expect(text).toContain("Kept: 1");
+    expect(text).toContain("Dry run: no rows written.");
+    const rows = await pool.query<{ count: string }>(
+      `select count(*)::text as count from osm_grocery_places where osm_id in (880130, 880230)`,
+    );
+    expect(rows.rows[0]?.count).toBe("0");
   });
 });
