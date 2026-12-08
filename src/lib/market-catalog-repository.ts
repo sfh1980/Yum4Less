@@ -6,13 +6,38 @@ import type {
   CatalogRecipeRecord,
   CatalogStore,
 } from "@/lib/market-catalog-types";
+import { osmCatalogStoreStays } from "@/lib/osm-catalog-admission";
 
 // Catalog-only reads: stores, ingredients, recipes, and recipe ingredients.
 
-const STORES_SQL = `
-  select id, name, kind, city, state, address_line, postal_code, latitude, longitude, source_name, source_store_id, last_verified_at
+const STORE_COLUMNS = `
+  stores.id,
+  stores.name,
+  stores.kind,
+  stores.city,
+  stores.state,
+  stores.address_line,
+  stores.postal_code,
+  stores.latitude,
+  stores.longitude,
+  stores.source_name,
+  stores.source_store_id,
+  stores.last_verified_at,
+  places.shop_tag as grocery_shop_tag,
+  (places.id is not null) as grocery_place_open
+`;
+
+const STORE_GROCERY_JOIN = `
   from stores
-  order by name
+  left join osm_grocery_places as places
+    on places.id = stores.id
+   and places.closed_at is null
+`;
+
+const STORES_SQL = `
+  select ${STORE_COLUMNS}
+  ${STORE_GROCERY_JOIN}
+  order by stores.name
 `;
 
 const INGREDIENTS_SQL = `
@@ -47,7 +72,10 @@ const RECIPE_INGREDIENTS_SQL = `
 
 export async function loadCatalogStores(): Promise<CatalogStore[]> {
   const storesResult = await getDbPool().query<StoreRow>(STORES_SQL);
-  return storesResult.rows.map(mapStoreRow);
+  return storesResult.rows.flatMap((row) => {
+    const store = mapStoreRow(row);
+    return store ? [store] : [];
+  });
 }
 
 export async function listCatalogStoresNearLocation(input: {
@@ -68,7 +96,10 @@ export async function listCatalogStoresNearLocation(input: {
   ]);
 
   return storesResult.rows
-    .map(mapStoreRow)
+    .flatMap((row) => {
+      const store = mapStoreRow(row);
+      return store ? [store] : [];
+    })
     .filter((store) => Number.isFinite(store.latitude) && Number.isFinite(store.longitude))
     .filter(
       (store) =>
@@ -82,11 +113,11 @@ export async function listCatalogStoresNearLocation(input: {
 }
 
 const STORES_NEAR_SQL = `
-  select id, name, kind, city, state, address_line, postal_code, latitude, longitude, source_name, source_store_id, last_verified_at
-  from stores
-  where latitude between $1 and $2
-    and longitude between $3 and $4
-    and id not like 'fixture-osm-%'
+  select ${STORE_COLUMNS}
+  ${STORE_GROCERY_JOIN}
+  where stores.latitude between $1 and $2
+    and stores.longitude between $3 and $4
+    and stores.id not like 'fixture-osm-%'
 `;
 
 
@@ -117,7 +148,23 @@ function normalizeDietaryTags(
   );
 }
 
-function mapStoreRow(row: StoreRow): CatalogStore {
+function mapStoreRow(row: StoreRow): CatalogStore | null {
+  const groceryPlaceOpen = row.grocery_place_open === true;
+  const shopTag =
+    row.grocery_shop_tag === undefined || row.grocery_shop_tag === null
+      ? null
+      : row.grocery_shop_tag;
+  if (
+    row.grocery_place_open !== undefined &&
+    !osmCatalogStoreStays({
+      id: row.id,
+      name: row.name,
+      groceryPlaceOpen,
+      shopTag: groceryPlaceOpen ? shopTag : null,
+    })
+  ) {
+    return null;
+  }
   return {
     id: row.id,
     name: row.name,
@@ -182,6 +229,8 @@ type StoreRow = {
   source_name: string | null;
   source_store_id: string | null;
   last_verified_at: Date | null;
+  grocery_shop_tag?: string | null;
+  grocery_place_open?: boolean | null;
 };
 
 type IngredientRow = {

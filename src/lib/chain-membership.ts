@@ -15,6 +15,12 @@ export type ChainMembershipSnapshot = {
   weeklyAdEligibleChainIds: readonly string[];
   /** Chains whose flyer feed has already saved sale prices. */
   saleFeedChains?: readonly SaleFeedChain[];
+  /**
+   * Shopper-ranked chains that have priced a store on three nights.
+   * Absent means every shopper-ranked chain is already in that set.
+   * An empty array means none have graduated.
+   */
+  priceGraduatedChainIds?: readonly string[];
 };
 
 /**
@@ -63,6 +69,9 @@ export const FIXTURE_CHAIN_MEMBERSHIP: ChainMembershipSnapshot = {
   shopperRankedChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   settingsSelectableChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   weeklyAdEligibleChainIds: [...KNOWN_DINNER_ADAPTER_CHAIN_IDS],
+  priceGraduatedChainIds: FIXTURE_SHOPPER_RANKED_CHAIN_IDS.filter(
+    (chainId) => chainId !== "target",
+  ),
 };
 
 export function membershipFromRegistryRows(
@@ -74,11 +83,15 @@ export function membershipFromRegistryRows(
     displayName?: string;
     nameMatchFragments?: readonly string[];
     saleDiscoveryStrategy?: string;
+    priceGraduated?: boolean;
   }[],
 ): ChainMembershipSnapshot {
   return {
     shopperRankedChainIds: rows
       .filter((row) => row.shopperRanked)
+      .map((row) => row.chainId),
+    priceGraduatedChainIds: rows
+      .filter((row) => row.shopperRanked && row.priceGraduated !== false)
       .map((row) => row.chainId),
     settingsSelectableChainIds: rows
       .filter((row) => row.settingsSelectable)

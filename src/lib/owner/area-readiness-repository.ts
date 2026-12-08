@@ -7,6 +7,11 @@ import {
   locatorStoreForGroceryPlace,
   type GroceryFilePlace,
 } from "@/lib/grocery-file-catalog";
+import {
+  groceryMergeChainsFromRegistry,
+  isOsmGroceryCatalogId,
+} from "@/lib/grocery-file-same-chain-merge";
+import { osmCatalogStoreStays } from "@/lib/osm-catalog-admission";
 import { listActiveMarketZipCodes, listIngestMarkets } from "@/lib/active-markets";
 import {
   pickPersistedIngestMiles,
@@ -81,6 +86,7 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
     listChainRegistry(),
   ]);
   const registry = registryRows.map(registryChain);
+  const mergeChains = groceryMergeChainsFromRegistry(registryRows);
   const registryIds = new Set(registry.map((chain) => chain.chainId));
   const rankedIds = new Set(
     registry.filter((chain) => chain.shopperRanked).map((chain) => chain.chainId),
@@ -148,12 +154,24 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
         latitude: string;
         longitude: string;
         source_name: string | null;
+        grocery_shop_tag: string | null;
+        grocery_place_open: boolean;
       }>(
         `
-          select id, name, latitude, longitude, source_name
+          select
+            stores.id,
+            stores.name,
+            stores.latitude,
+            stores.longitude,
+            stores.source_name,
+            places.shop_tag as grocery_shop_tag,
+            (places.id is not null) as grocery_place_open
           from stores
-          where latitude between $1 and $2
-            and longitude between $3 and $4
+          left join osm_grocery_places as places
+            on places.id = stores.id
+           and places.closed_at is null
+          where stores.latitude between $1 and $2
+            and stores.longitude between $3 and $4
         `,
         [box.minLatitude, box.maxLatitude, box.minLongitude, box.maxLongitude],
       ),
@@ -169,6 +187,17 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
           longitude,
           center,
           fence: fenceShape,
+        })
+      ) {
+        continue;
+      }
+      if (
+        isOsmGroceryCatalogId(row.id) &&
+        !osmCatalogStoreStays({
+          id: row.id,
+          name: row.name,
+          groceryPlaceOpen: row.grocery_place_open === true,
+          shopTag: row.grocery_place_open ? row.grocery_shop_tag : null,
         })
       ) {
         continue;
@@ -244,6 +273,7 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
           latitude: store.latitude,
           longitude: store.longitude,
         })),
+        chains: mergeChains,
       });
       return {
         id: place.id,

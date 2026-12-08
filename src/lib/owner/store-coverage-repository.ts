@@ -42,6 +42,8 @@ type ChainRegistryDbRow = {
   weekly_ad_adapter: string | null;
   sort_order: number;
   notes: string | null;
+  price_graduated?: boolean | null;
+  priced_good_nights?: number | null;
 };
 
 type StoreCoverageDbRow = {
@@ -99,6 +101,8 @@ function mapRegistryRow(row: ChainRegistryDbRow): ChainRegistryRow {
     weeklyAdAdapter: row.weekly_ad_adapter,
     sortOrder: row.sort_order,
     notes: row.notes,
+    priceGraduated: row.price_graduated === true,
+    pricedGoodNights: Number(row.priced_good_nights) || 0,
   };
 }
 
@@ -141,7 +145,9 @@ export async function listChainRegistry(): Promise<ChainRegistryRow[]> {
         official_pricing_adapter,
         weekly_ad_adapter,
         sort_order,
-        notes
+        notes,
+        price_graduated,
+        priced_good_nights
       from chain_registry
       order by sort_order asc, display_name asc
     `,

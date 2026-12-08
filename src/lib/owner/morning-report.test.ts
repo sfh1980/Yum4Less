@@ -19,6 +19,7 @@ import {
   thinPageNamesInNote,
   composeMissedMorningReport,
   composeMorningReport,
+  newChainGraduationSentence,
   countConsecutiveRecipeImportMisses,
   morningZipAddsEnabled,
   describeRecipeImport,
@@ -66,6 +67,43 @@ const quiet = {
 };
 
 describe("morning report", () => {
+  it("says a new chain is not priced yet and does not count it as a failed chain", () => {
+    expect(
+      newChainGraduationSentence({
+        displayName: "Target",
+        shopperRanked: true,
+        priceGraduated: false,
+        pricedGoodNights: 0,
+      }),
+    ).toBe("Target: not priced yet (new chain, 0 of 3 good nights)");
+    const note = composeMorningReport({
+      ...quiet,
+      chainPrices: [
+        priceChain({
+          displayName: "Publix",
+          chainId: "publix",
+          shopperRanked: true,
+          priceGraduated: true,
+          pricedGoodNights: 3,
+          freshFlyerCount: 4,
+        }),
+        priceChain({
+          displayName: "Target",
+          chainId: "target",
+          shopperRanked: true,
+          priceGraduated: false,
+          pricedGoodNights: 0,
+          freshOfficialCount: 0,
+          freshFlyerCount: 0,
+        }),
+      ],
+    });
+    expect(note.body).toContain("Target: not priced yet (new chain, 0 of 3 good nights)");
+    expect(note.body).toContain("All 1 chain has prices from the last day.");
+    expect(note.body).not.toContain("Target has no prices");
+    expect(note.needsAttention).toBe(false);
+  });
+
   it("uses the New York calendar date", () => {
     expect(morningReportDate(new Date("2026-10-12T03:30:00Z"))).toBe("2026-10-11");
     expect(morningReportDate(new Date("2026-10-12T16:00:00Z"))).toBe("2026-10-12");

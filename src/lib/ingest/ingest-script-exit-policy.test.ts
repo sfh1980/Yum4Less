@@ -18,7 +18,7 @@ describe("isWeeklyAdFailLoudChain", () => {
     expect(isWeeklyAdFailLoudChain("walmart")).toBe(false);
     expect(isWeeklyAdFailLoudChain("dollar-general")).toBe(true);
     expect(isWeeklyAdFailLoudChain("lidl")).toBe(true);
-    expect(isWeeklyAdFailLoudChain("target")).toBe(true);
+    expect(isWeeklyAdFailLoudChain("target")).toBe(false);
     expect(isWeeklyAdFailLoudChain("whole-foods")).toBe(true);
   });
 
@@ -134,6 +134,30 @@ describe("shouldFailWeeklyAdIngestExit", () => {
         syncSummaries: [{ failedCount: 0, chain: "kroger" }],
       }),
     ).toBe(false);
+  });
+
+  it("does not fail the night for an ungraduated Target error, and fails again after graduation", () => {
+    expect(
+      shouldFailWeeklyAdIngestExit({
+        results: [
+          { status: "error", chain: "target" },
+          { status: "live", chain: "publix" },
+        ],
+        syncSummaries: [{ failedCount: 0, chain: "target" }],
+      }),
+    ).toBe(false);
+    expect(
+      shouldFailWeeklyAdIngestExit({
+        results: [{ status: "error", chain: "target" }],
+        syncSummaries: [{ failedCount: 1, chain: "target" }],
+        membership: {
+          shopperRankedChainIds: ["target"],
+          settingsSelectableChainIds: ["target"],
+          weeklyAdEligibleChainIds: ["target"],
+          priceGraduatedChainIds: ["target"],
+        },
+      }),
+    ).toBe(true);
   });
 
   it("does not fail the night for a parked Walmart error, and still fails when another chain errors", () => {

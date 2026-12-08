@@ -8,7 +8,7 @@ import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 
 export function isMissingChainRegistryRelation(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /does not exist/i.test(message) && /chain_registry/i.test(message);
+  return /relation ["']?chain_registry["']? does not exist/i.test(message);
 }
 
 function allowFixtureMembershipFallback(): boolean {

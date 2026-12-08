@@ -31,7 +31,10 @@ import {
   isWeeklyAdFailLoudChain,
   shouldFailWeeklyAdIngestExit,
 } from "@/lib/ingest/ingest-script-exit-policy";
+import { chainsPricedTonight, recordPricedNights } from "@/lib/chain-price-graduation";
+import { groceryMergeChainsFromRegistry } from "@/lib/grocery-file-same-chain-merge";
 import { loadChainMembership } from "@/lib/chain-membership-repository";
+import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import {
   getWeeklyAdSourceName,
   type WeeklyAdChain,
@@ -95,7 +98,11 @@ async function main() {
   const zipCodes = await resolveScheduledIngestZipCodes();
   const { snapshot } = await getMarketDataSnapshot();
 
-  const weeklyAdCandidates = buildWeeklyAdIngestStoreCandidates(snapshot.stores);
+  const mergeChains = groceryMergeChainsFromRegistry(await listChainRegistry());
+  const weeklyAdCandidates = buildWeeklyAdIngestStoreCandidates(
+    snapshot.stores,
+    mergeChains,
+  );
 
   const allResults: Awaited<
     ReturnType<typeof runWeeklyAdIngestionForStores>
@@ -287,9 +294,16 @@ async function main() {
       .filter((chain): chain is string => Boolean(chain))
       .filter((chain, index, list) => list.indexOf(chain) === index);
     console.warn(
-      `\nWeekly-ad unranked chain issue(s) did not fail this run: ${unrankedChains.join(", ")}. Ranked banners still fail the job.`,
+      `\nWeekly-ad chain issue(s) did not fail this run: ${unrankedChains.join(", ")}. A shopper-ranked chain that has not graduated stays a report line. Graduated ranked banners still fail the job.`,
     );
   }
+
+  await recordPricedNights(
+    chainsPricedTonight({
+      results: allResults,
+      syncSummaries: allSyncSummaries,
+    }),
+  );
 
   if (shouldFailWeeklyAdIngestExit({
     results: allResults,

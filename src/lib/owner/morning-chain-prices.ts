@@ -25,6 +25,8 @@ export type MorningChainRegistryRow = {
   sortOrder: number;
   priceMissReason?: string | null;
   shopperRanked?: boolean;
+  priceGraduated?: boolean;
+  pricedGoodNights?: number;
 };
 
 /** Map a ranked price source onto a chain and whether the row is official or a flyer. */
@@ -89,6 +91,10 @@ export function assembleMorningChainPriceFacts(input: {
       if (row.priceMissReason) {
         fact.priceMissReason = row.priceMissReason;
       }
+      if (row.priceGraduated !== undefined) {
+        fact.priceGraduated = row.priceGraduated;
+        fact.pricedGoodNights = row.pricedGoodNights ?? 0;
+      }
       if (input.catalogStoreCounts) {
         fact.shopperRanked = row.shopperRanked === true;
         fact.catalogStoreCount = input.catalogStoreCounts.get(row.chainId) ?? 0;
@@ -128,9 +134,18 @@ export async function loadMorningChainPriceFacts(input: {
     sale_discovery_strategy: string;
     sort_order: number;
     shopper_ranked: boolean;
+    price_graduated: boolean;
+    priced_good_nights: number;
   }>(
     `
-      select chain_id, display_name, sale_discovery_strategy, sort_order, shopper_ranked
+      select
+        chain_id,
+        display_name,
+        sale_discovery_strategy,
+        sort_order,
+        shopper_ranked,
+        price_graduated,
+        priced_good_nights
       from chain_registry
       order by sort_order asc, display_name asc
     `,
@@ -146,6 +161,8 @@ export async function loadMorningChainPriceFacts(input: {
       saleSource: row.sale_discovery_strategy.trim().toLowerCase() !== "none",
       sortOrder: row.sort_order,
       shopperRanked: row.shopper_ranked === true,
+      priceGraduated: row.price_graduated === true,
+      pricedGoodNights: Number(row.priced_good_nights) || 0,
       priceMissReason: missReasons.get(row.chain_id) ?? null,
     })),
     admittedChainIds: admitted.ids,

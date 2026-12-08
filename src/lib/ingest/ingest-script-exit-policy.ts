@@ -11,9 +11,11 @@ export function shouldFailProviderPriceSyncExit(
 }
 
 /**
- * Weekly-ad flyer errors on unranked chains (Lidl map-context) must not fail
- * scheduled ingest. Shopper-ranked banners stay fail-loud.
+ * Weekly-ad errors on an unranked chain do not fail the night.
+ * A shopper-ranked chain that has not yet priced a store on three nights
+ * is also a report line. After that, the same error fails the night.
  * Missing `chain` on an error or persist failure stays fail-loud.
+ * A snapshot with no graduation list treats every shopper-ranked chain as graduated.
  */
 export function isWeeklyAdFailLoudChain(
   chain: string | undefined,
@@ -22,8 +24,13 @@ export function isWeeklyAdFailLoudChain(
   if (!chain) {
     return true;
   }
-
-  return isShopperRankedChain(membership, chain);
+  if (!isShopperRankedChain(membership, chain)) {
+    return false;
+  }
+  if (!membership.priceGraduatedChainIds) {
+    return true;
+  }
+  return membership.priceGraduatedChainIds.includes(chain);
 }
 
 export function shouldFailWeeklyAdIngestExit(input: {

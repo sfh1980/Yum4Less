@@ -1,6 +1,10 @@
 import { getProviderRolloutForCatalogStore } from "@/lib/provider-rollout";
 import type { CatalogStore } from "@/lib/market-catalog-types";
 import {
+  collapseGroceryFileDuplicateStores,
+  type GroceryMergeChain,
+} from "@/lib/grocery-file-same-chain-merge";
+import {
   isWeeklyAdChain,
 } from "@/lib/weekly-ad-ingestion/weekly-ad-ingestion-service";
 import type { WeeklyAdChain } from "@/lib/weekly-ad-ingestion/weekly-ad-ingestion-types";
@@ -19,8 +23,10 @@ export type WeeklyAdIngestStoreCandidate = {
  */
 export function buildWeeklyAdIngestStoreCandidates(
   stores: Pick<CatalogStore, "id" | "name" | "latitude" | "longitude" | "sourceName">[],
+  chains?: readonly GroceryMergeChain[],
 ): WeeklyAdIngestStoreCandidate[] {
-  return stores
+  const uniqueStores = collapseGroceryFileDuplicateStores(stores, chains);
+  return uniqueStores
     .map((store) => {
       const rollout = getProviderRolloutForCatalogStore(store);
       return {

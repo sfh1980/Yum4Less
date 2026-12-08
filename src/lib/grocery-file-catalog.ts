@@ -1,9 +1,16 @@
-import { inferStoreChainFromName } from "@/lib/chain-rollout-policy";
-import { resolveCollocatedMergeRadiusMiles } from "@/lib/catalog-store-colocated-identity";
 import { getDbPool } from "@/lib/db";
-import { boundingBoxForRadiusMiles, getDistanceMiles } from "@/lib/geo-distance";
+import { boundingBoxForRadiusMiles } from "@/lib/geo-distance";
 import type { GeoJsonGeometry } from "@/lib/geo/point-in-polygon";
 import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
+import {
+  chainForGroceryPlaceName,
+  groceryMergeChainsFromRegistry,
+  isOsmNodeId,
+  knownChainForExistingStore,
+  matchGroceryPlaceToKeeper,
+  type GroceryMergeChain,
+  type GroceryMergeStore,
+} from "@/lib/grocery-file-same-chain-merge";
 import { storePassesIngestFence } from "@/lib/market-ingest-fence";
 import type { StoreKind } from "@/lib/market-catalog-types";
 import { OSM_EXTRACT_SOURCE } from "@/lib/osm-grocery-file";
@@ -11,8 +18,6 @@ import {
   shouldKeepGroceryMapPin,
   type OsmDiscoveredFoodRetailStore,
 } from "@/lib/osm-food-retail-discovery";
-
-const LOCATOR_MERGE_CHAINS = new Set(["kroger", "publix"]);
 
 export type GroceryFilePlace = {
   id: string;
@@ -32,6 +37,8 @@ export type GroceryFileExistingStore = {
   latitude: number;
   longitude: number;
   sourceName?: string | null;
+  identitySourceNames?: readonly string[] | null;
+  createdAtMs?: number | null;
 };
 
 export type GroceryFileCatalogPlan = {
@@ -64,47 +71,47 @@ export function admitGroceryFilePlace(input: {
   });
 }
 
-function isOsmPlaceId(storeId: string): boolean {
-  return storeId.startsWith("osm-");
+function placeToMergeStore(place: GroceryFilePlace): GroceryMergeStore {
+  return {
+    id: place.id,
+    name: place.name,
+    latitude: place.latitude,
+    longitude: place.longitude,
+    sourceName: OSM_EXTRACT_SOURCE,
+  };
+}
+
+function sortPlacesForMerge(places: readonly GroceryFilePlace[]): GroceryFilePlace[] {
+  return [...places].sort((left, right) => {
+    const leftNode = isOsmNodeId(left.id) ? 0 : 1;
+    const rightNode = isOsmNodeId(right.id) ? 0 : 1;
+    if (leftNode !== rightNode) {
+      return leftNode - rightNode;
+    }
+    return left.id.localeCompare(right.id);
+  });
 }
 
 /**
- * A Kroger or Publix locator row for the same building. Another grocery-file
- * id is not a locator pin, so two grocery-file rows are not collapsed here.
+ * The saved row this grocery-file place should join.
+ * The existing row's chain comes from its id, source, identity, or adapter.
+ * Its display name is not the chain. Two grocery-file rows of the same chain
+ * within the building radius join too, and the node is kept.
  */
 export function locatorStoreForGroceryPlace(input: {
   place: GroceryFilePlace;
   existingStores: readonly GroceryFileExistingStore[];
+  chains?: readonly GroceryMergeChain[];
 }): GroceryFileExistingStore | null {
-  const chain = inferStoreChainFromName(input.place.name);
-  if (!LOCATOR_MERGE_CHAINS.has(chain)) {
+  const keeper = matchGroceryPlaceToKeeper(
+    placeToMergeStore(input.place),
+    input.existingStores,
+    input.chains,
+  );
+  if (!keeper) {
     return null;
   }
-  const radius = resolveCollocatedMergeRadiusMiles(chain);
-  let match: GroceryFileExistingStore | null = null;
-  for (const store of input.existingStores) {
-    if (store.id === input.place.id || isOsmPlaceId(store.id)) {
-      continue;
-    }
-    if (inferStoreChainFromName(store.name) !== chain) {
-      continue;
-    }
-    if (
-      !Number.isFinite(store.latitude) ||
-      !Number.isFinite(store.longitude) ||
-      getDistanceMiles(
-        input.place.latitude,
-        input.place.longitude,
-        store.latitude,
-        store.longitude,
-      ) > radius
-    ) {
-      continue;
-    }
-    match = store;
-    break;
-  }
-  return match;
+  return input.existingStores.find((store) => store.id === keeper.id) ?? null;
 }
 
 export function planGroceryFileCatalogRows(input: {
@@ -112,29 +119,32 @@ export function planGroceryFileCatalogRows(input: {
   existingStores: readonly GroceryFileExistingStore[];
   center: { latitude: number; longitude: number };
   fence: { ingestMiles: number; geometry: GeoJsonGeometry | null };
+  chains?: readonly GroceryMergeChain[];
 }): GroceryFileCatalogPlan {
   const existingIds = new Set(input.existingStores.map((store) => store.id));
   const inserts: GroceryFilePlace[] = [];
   const updates: GroceryFilePlace[] = [];
   const merged: GroceryFileCatalogPlan["merged"] = [];
+  const keepers: GroceryMergeStore[] = input.existingStores.filter(
+    (store) => knownChainForExistingStore(store, input.chains) !== null,
+  );
 
-  for (const place of input.places) {
-    if (
-      !admitGroceryFilePlace({
-        place,
-        center: input.center,
-        fence: input.fence,
-      })
-    ) {
+  const admitted = sortPlacesForMerge(input.places).filter((place) =>
+    admitGroceryFilePlace({
+      place,
+      center: input.center,
+      fence: input.fence,
+    }),
+  );
+
+  for (const place of admitted) {
+    const keeper = matchGroceryPlaceToKeeper(placeToMergeStore(place), keepers, input.chains);
+    if (keeper) {
+      merged.push({ placeId: place.id, storeId: keeper.id });
       continue;
     }
-    const locator = locatorStoreForGroceryPlace({
-      place,
-      existingStores: input.existingStores,
-    });
-    if (locator) {
-      merged.push({ placeId: place.id, storeId: locator.id });
-      continue;
+    if (chainForGroceryPlaceName(place.name, input.chains)) {
+      keepers.push(placeToMergeStore(place));
     }
     if (existingIds.has(place.id)) {
       updates.push(place);
@@ -183,8 +193,8 @@ type GroceryPlaceRow = {
 
 /**
  * Upsert open grocery-file pins inside the fence. Does not call Overpass
- * or a retailer. A Kroger or Publix locator pin for the same building stays
- * the one row.
+ * or a retailer. A locator or adapter row for the same chain and building
+ * stays the one row. Two grocery-file rows for that building collapse to the node.
  */
 export async function fillActiveZipFromGroceryFile(input: {
   center: { latitude: number; longitude: number };
@@ -203,7 +213,8 @@ export async function fillActiveZipFromGroceryFile(input: {
     input.fence.ingestMiles,
   );
   const pool = getDbPool();
-  const [placeResult, storeResult] = await Promise.all([
+  const { listChainRegistry } = await import("@/lib/owner/store-coverage-repository");
+  const [placeResult, storeResult, registry] = await Promise.all([
     pool.query<GroceryPlaceRow>(
       `
         select id, name, kind, city, state, latitude, longitude, shop_tag
@@ -227,16 +238,32 @@ export async function fillActiveZipFromGroceryFile(input: {
       latitude: string;
       longitude: string;
       source_name: string | null;
+      created_at: Date | null;
+      identity_sources: string[] | null;
     }>(
       `
-        select id, name, latitude, longitude, source_name
+        select
+          stores.id,
+          stores.name,
+          stores.latitude,
+          stores.longitude,
+          stores.source_name,
+          stores.created_at,
+          coalesce(array_agg(distinct aliases.source_system) filter (
+            where aliases.source_system is not null
+          ), '{}') as identity_sources
         from stores
-        where latitude between $1 and $2
-          and longitude between $3 and $4
+        left join store_identity_aliases as aliases
+          on aliases.store_id = stores.id
+        where stores.latitude between $1 and $2
+          and stores.longitude between $3 and $4
+        group by stores.id
       `,
       [box.minLatitude, box.maxLatitude, box.minLongitude, box.maxLongitude],
     ),
+    listChainRegistry(),
   ]);
+  const chains = groceryMergeChainsFromRegistry(registry);
 
   const places: GroceryFilePlace[] = placeResult.rows.map((row) => ({
     id: row.id,
@@ -255,12 +282,15 @@ export async function fillActiveZipFromGroceryFile(input: {
     latitude: Number(row.latitude),
     longitude: Number(row.longitude),
     sourceName: row.source_name,
+    identitySourceNames: row.identity_sources ?? [],
+    createdAtMs: row.created_at ? row.created_at.getTime() : null,
   }));
   const plan = planGroceryFileCatalogRows({
     places,
     existingStores,
     center: input.center,
     fence: input.fence,
+    chains,
   });
   const writes = [...plan.inserts, ...plan.updates];
   const { upsertCatalogStores } = await import("@/lib/store-catalog-sync");
@@ -288,7 +318,7 @@ export async function fillActiveZipFromGroceryFile(input: {
     inserted: plan.inserts.length,
     merged: plan.merged.length,
     considered: admitted.length,
-    message: `${GROCERY_FILE_STORE_SOURCE_MESSAGE} ${admitted.length} grocery-file pin(s) inside the fence; ${plan.inserts.length} new stores row(s); ${plan.merged.length} matched an existing locator pin.`,
+    message: `${GROCERY_FILE_STORE_SOURCE_MESSAGE} ${admitted.length} grocery-file pin(s) inside the fence; ${plan.inserts.length} new stores row(s); ${plan.merged.length} matched a store already kept for that chain.`,
     discovered: writes.map(groceryPlaceToDiscovered),
   };
 }

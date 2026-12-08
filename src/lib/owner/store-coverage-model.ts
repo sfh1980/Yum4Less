@@ -27,6 +27,9 @@ export type ChainRegistryRow = {
   weeklyAdAdapter: string | null;
   sortOrder: number;
   notes: string | null;
+  /** Three nights with a priced store. Absent on older in-memory fixtures. */
+  priceGraduated?: boolean;
+  pricedGoodNights?: number;
 };
 
 export type StoreCoverageSourceRow = {

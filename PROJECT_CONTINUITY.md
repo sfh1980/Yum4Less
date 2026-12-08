@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-08, grocery-file duplicates)
+
+**This slice (branch `fix/grocery-file-duplicate-stores`, not on yum4less.com):** A grocery-file pin joins an existing store of the same chain within 0.25 miles. The existing store's chain comes from its id prefix, source, or identity, so a shopping-center name such as Virginia Center Marketplace still matches Publix. Two grocery-file rows of the same chain inside that distance collapse to one; a node is kept over a building way. Two different chains never merge. Two locator rows never merge. The night drops those duplicate ids before it copies a flyer, so the copy is not written twice. `scripts/merge-duplicate-grocery-file-stores.ts` is dry-run unless `--apply` is passed. It keeps the locator or older row, deletes price rows the keeper already has, and moves price rows the keeper does not have. It does not run from a migration. An `osm-node` or `osm-way` store that is not an open grocery-file row is hidden from the night and the map and is not deleted. Migration `049` stores `priced_good_nights` and `price_graduated`. A shopper-ranked chain that has not had three nights with at least one store priced stays a report line and does not fail the night. Target is not parked. Chains that already have a matching price source start graduated. The morning line for a chain that has not started is `Target: not priced yet (new chain, 0 of 3 good nights)`. `npm test` **1667/1667**. Integration **83/83**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
+
 ## Resume (as of 2026-12-07, OSM loader shop tag)
 
 **This slice (branch `fix/osm-loader-shopless-shop`, not on yum4less.com):** A chain name or brand keeps a grocery pin only when the element has a shop tag. Any shop value is enough. A Food Lion building outline or an amenity-only Target, with no shop tag, is skipped and counted as other. The loader reads a missing shop tag as an empty string and skips that element instead of crashing. The same rule is what the loader, the old Overpass path, and the map read use. The grocery-file fill on the other branch calls that same function. No migration. No Overpass call. The osm extract filter, dinner floors, `shopper_ranked`, and classification were not changed. `npm test` **1646/1646**. Integration **80/80**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
@@ -420,6 +424,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-08 — Grocery-file duplicates and a quiet first nights for a new chain
+
+**Theme:** The grocery-file fill added a second store beside locator rows whose names are the shopping center, and beside Aldi and Food Lion rows the old name match did not join. A second copy of the same flyer was then written. Target's first locator miss failed the night.
+
+**Shipped:** Same-chain match uses the registry (id prefix, adapter or locator source, identity source). Display name is used for a grocery-file id, not for a locator row. Merge radius is 0.25 miles, same chain only. A node is preferred to a way. The weekly-ad candidate list collapses those duplicates before the flyer is copied. The cleanup script prints every pair and writes only with `--apply`. Cluster-copy prices are deleted. A price the keeper does not already have is moved. `osm-*` rows with no open grocery-file row stay in the table and are left off the night and the map. `049_chain_price_graduation.sql` adds the two columns and marks a chain graduated when a price source already matches that chain. Three priced nights graduate a new chain. Until then a shopper-ranked miss is a report line. Target stays shopper-ranked.
+
+**Limits:** Not on yum4less.com until this branch is on master, ingest migrate applies `049`, and the owner runs the cleanup script. A missing `price_graduated` column throws. It does not empty the chain roster. Two real grocery-file stores of the same chain closer than 0.25 miles become one row. Two locator rows stay two, and the flyer copy across a cluster is unchanged. Prompts 2 and 3 still own per-place ads. Local `yum4less_dev` has 260 `osm-*` store rows and 0 open grocery-file rows, so a dry-run here lists all 260 as hidden. That is not a NAS count. The owner's named leftovers (7-Eleven, Hudson, Gulfstream Seafood, Wimpy's) were not re-queried on the NAS. A mistaken vitest invocation applied `049` to local `yum4less_dev` (`UPDATE 2`). The file is idempotent. The NAS was not migrated. No live retailer, Flipp, Overpass, or yum4less.com request. A pass is not more dinners.
+
+**Evidence:** This session. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm test` **1667/1667** (283 files). The first full run failed 1 probe (`case "049"` missing); the probe was added and the rerun passed. `npm run test:integration` **83/83** (27 files) on `yum4less_test`. The fixture apply keeps `publix-8821566`, moves the one price onto it, collapses a Food Lion way onto its node, leaves a Food Lion about 0.7 miles away, does not merge Publix into Food Lion, and leaves the 7-Eleven row in `stores` while the catalog read omits it. A third priced night sets Target `price_graduated` and the test restores the prior flags. `npm run build` exit 0 (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. E2e was not run. Shopper text did not change. Local dry-run (read-only, `yum4less_dev`): 6 pairs, including `aldi-mechanicsville` / `osm-node-6531578976` and `food-lion-mechanicsville` / `osm-node-5160052530`. Kroger Lombardy would move 36 price rows the keeper does not have. `--apply` was not run.
 
 ### 2026-12-07 — OSM loader skips a chain name with no shop tag
 
@@ -3816,6 +3830,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-08 | **A grocery-file pin joins the store we already know is that chain, within 0.25 miles.** The chain comes from the registry: id prefix, adapter or locator source, or identity source. The shopping-center name is not the chain. Two grocery-file rows of the same chain inside that distance become one; a node is kept over a way. Different chains never merge. Two locator rows never merge. The 0.05-mile catalog-twin rule is unchanged. The night collapses those duplicates before it copies a flyer. Cleanup is `scripts/merge-duplicate-grocery-file-stores.ts` (dry-run unless `--apply`). It deletes a price the keeper already has and moves a price the keeper does not have. An `osm-*` row that is not an open grocery-file row is hidden, not deleted. | **Active** (narrows the Kroger-or-Publix half of the 2026-12-04 grocery-file row) |
+| 2026-12-08 | **A shopper-ranked chain is fail-soft until it has priced stores on three nights.** `049` stores `priced_good_nights` and `price_graduated`. A chain that already has a matching price source starts graduated. Target is not parked. Until graduation its errors are report lines and do not fail the night. After graduation the existing fail-loud rule applies. The morning line counts good nights out of 3. | **Active** |
 | 2026-12-07 | **A weekly-ad chain name keeps a pin only when a shop tag is present.** Any shop value counts. A name or brand match with no shop tag is not kept and is counted as other, unless fuel or convenience already claimed it. The loader, the old Overpass path, the map read, and the grocery-file fill share that rule. A missing shop tag does not crash the loader. | **Active** (narrows the chain-name half of the 2026-12-02 grocery-pin row) |
 | 2026-12-04 | **When Overpass is off, active ZIPs get stores rows from the grocery file.** Only open pins inside the existing fence (ZIP outline plus the saved mile cap). The shared keep rule still applies. A Kroger or Publix locator pin for the same building stays one row. Unmatched names are "no chain" and do not create `chain_registry` rows. The whole grocery file is not copied into `stores`. Owner Check previews and does not rewrite a saved density. Same-ad confirmation is later. Morning ZIP adds stay paused. Overpass stays off. | **Active** (narrows the 2026-11-23 grocery-file row: the night may write fenced pins for active ZIPs) |
 | 2026-12-03 | **Park Walmart as map context until Flipp carries it again.** `048` sets `rollout_stage` `map_context`, `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, and keeps `weekly_ad_eligible` true. `sale_discovery_strategy` stays `hybrid`. The value `flipp` would put the chain on the sale-feed dinner path. The night still asks Flipp. The retailer page is skipped while Walmart is not shopper-ranked. A re-promote tries the page again when Flipp is empty. `hybrid` does not decide that skip. A Walmart miss does not fail the job. A chain that is not shopper-ranked, and has no chain-specific note, shows the planning note and does not enter dinner totals. A parked chain with no prices is its own morning line, not a missing-price count. A fresh Flipp ad on a parked chain adds one “consider turning it back on” line. Re-promote with a new migration. Do not delete Walmart rows or stores. | **Active** (supersedes the ranked and fail-loud half of 2026-08-27) |
@@ -4024,6 +4040,11 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (grocery-file duplicates) | 2026-12-08 | **1667/1667** pass (283 files). First run failed the `049` effect probe; rerun after the probe passed. |
+| `npm run typecheck` (same slice) | 2026-12-08 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-08 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-08 | **83/83** pass (27 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-08 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. |
 | `npm test` (OSM loader shop tag) | 2026-12-07 | **1646/1646** pass (280 files). |
 | `npm run typecheck` (same slice) | 2026-12-07 | **Pass** (`tsc --noEmit`, exit 0). Passed again after `npm run build`. |
 | `npm run lint` (same slice) | 2026-12-07 | **Pass** (exit 0). |
@@ -4565,6 +4586,7 @@ Full chat prose lives in agent transcripts; use these links for deep context.
 
 | When | Topic | Transcript |
 |------|-------|------------|
+| 2026-12-08 | Grocery-file store duplicates and chain graduation | [Grocery-file duplicates](8866ceb0-f197-4d22-b4e7-c5782c6b0b31) |
 | 2026-11-16 | Shopper round: dead ends, estimate wording, follow-up | [Shopper round](d7160a2c-2773-43f8-bf3c-8a3e33b827c0) |
 | 2026-11-16 | Coverage sentence, usage events, area waitlist | [First users](8cf546a9-5cf6-4183-94a5-620ef83509da) |
 | 2026-11-11 | Publix coverage, chain isolation, rate limit, morning note | [Current issues](68315514-cfb5-4557-b08c-a54d297d878f) |

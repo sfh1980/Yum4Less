@@ -22,6 +22,8 @@ export type OsmGroceryPlaceRead = {
   places: CatalogStore[];
   /** Rows already stored that fail the keep rule. Same ids in `stores` stay off the map. */
   hiddenIds: string[];
+  /** False when the table could not be read. Callers must not treat that as an empty file. */
+  ok: boolean;
 };
 
 /**
@@ -84,10 +86,10 @@ export async function readOsmGroceryPlacesNear(input: {
         sourceStoreId: row.id,
       });
     }
-    return { places, hiddenIds };
+    return { places, hiddenIds, ok: true };
   } catch (error) {
     logServerError("osm-grocery-places.search", error);
-    return { places: [], hiddenIds: [] };
+    return { places: [], hiddenIds: [], ok: false };
   }
 }
 

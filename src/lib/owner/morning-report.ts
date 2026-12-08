@@ -10,6 +10,7 @@ import {
   formatBusinessWeekday,
   readBusinessTimeZone,
 } from "@/lib/business-time-zone";
+import { PRICE_GRADUATION_GOOD_NIGHTS } from "@/lib/chain-price-graduation";
 import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
 import { OSM_OVERPASS_DISABLED_MESSAGE } from "@/lib/osm-food-retail-discovery";
 import { readNoFlyerGraceNights } from "@/lib/weekly-ad-ingestion/weekly-ad-run-reasons";
@@ -189,6 +190,9 @@ export type MorningChainPriceFact = {
   startingLaterPerStore?: number;
   /** Tonight's scraped offers were mostly for an ad that has not started. */
   earlyAd?: boolean;
+  /** False until this chain has priced a store on three nights. */
+  priceGraduated?: boolean;
+  pricedGoodNights?: number;
 };
 
 const CHAIN_PRICE_EXCEPTION_LINE =
@@ -738,6 +742,39 @@ function isParkedMorningChain(chain: MorningChainPriceFact): boolean {
 }
 
 /** Parked chains stay off the missing-price count. A fresh flyer is its own line. */
+export function newChainGraduationSentence(
+  chain: Pick<
+    MorningChainPriceFact,
+    "displayName" | "shopperRanked" | "priceGraduated" | "pricedGoodNights"
+  >,
+): string | null {
+  if (chain.shopperRanked !== true || chain.priceGraduated !== false) {
+    return null;
+  }
+  const name = chain.displayName.trim();
+  if (!name) {
+    return null;
+  }
+  const nights = chain.pricedGoodNights ?? 0;
+  if (nights <= 0) {
+    return `${name}: not priced yet (new chain, 0 of ${PRICE_GRADUATION_GOOD_NIGHTS} good nights)`;
+  }
+  return `${name}: new chain, ${nights} of ${PRICE_GRADUATION_GOOD_NIGHTS} good nights`;
+}
+
+function newChainGraduationLines(
+  chains: readonly MorningChainPriceFact[],
+): string[] {
+  return chains.flatMap((chain) => {
+    const line = newChainGraduationSentence(chain);
+    return line ? [line] : [];
+  });
+}
+
+function isUngraduatedShopperChain(chain: MorningChainPriceFact): boolean {
+  return chain.shopperRanked === true && chain.priceGraduated === false;
+}
+
 export function parkedMorningChainLines(
   chains: readonly MorningChainPriceFact[],
 ): string[] {
@@ -788,15 +825,22 @@ export function describeMorningChainPrices(input: {
   counted: number;
 } {
   const parkedLines = parkedMorningChainLines(input.chains);
+  const graduationLines = newChainGraduationLines(input.chains);
   const counted = input.chains.filter(
     (chain) =>
       chain.admittedStore &&
       chain.saleSource &&
       chain.displayName.trim() &&
-      !isParkedMorningChain(chain),
+      !isParkedMorningChain(chain) &&
+      !isUngraduatedShopperChain(chain),
   );
   if (counted.length === 0) {
-    return { lines: parkedLines, needsAttention: false, exceptionNames: [], counted: 0 };
+    return {
+      lines: [...graduationLines, ...parkedLines],
+      needsAttention: false,
+      exceptionNames: [],
+      counted: 0,
+    };
   }
 
   const graceLimit = input.noFlyerGraceNights ?? readNoFlyerGraceNights();
@@ -825,7 +869,7 @@ export function describeMorningChainPrices(input: {
 
   if (summary.length === 0) {
     return {
-      lines: [...graceLines, ...parkedLines],
+      lines: [...graduationLines, ...graceLines, ...parkedLines],
       needsAttention: graceNeedsYou,
       exceptionNames: [],
       counted: 0,
@@ -919,6 +963,7 @@ export function describeMorningChainPrices(input: {
       lines: [
         `All ${count} ${noun} ${verb} prices from the last day.`,
         ...extra,
+        ...graduationLines,
         ...graceLines,
         ...parkedLines,
       ],
@@ -937,6 +982,7 @@ export function describeMorningChainPrices(input: {
       ...exceptions.map((chain) => chainPriceExceptionSentence(chain)),
       `${missing} of ${total} ${total === 1 ? "chain" : "chains"} ${verb} missing prices from the last day${again}.`,
       ...extra,
+      ...graduationLines,
       ...graceLines,
       ...parkedLines,
     ],

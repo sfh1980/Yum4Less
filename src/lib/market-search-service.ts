@@ -87,6 +87,14 @@ import {
   readOsmGroceryPlacesNear,
   mergeOsmGroceryPlaces,
 } from "@/lib/osm-grocery-places";
+import {
+  collapseGroceryFileDuplicateStores,
+  groceryMergeChainsFromRegistry,
+  isOsmGroceryCatalogId,
+  type GroceryMergeChain,
+} from "@/lib/grocery-file-same-chain-merge";
+import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
+import { logServerError } from "@/lib/server-log";
 import { shouldUseMapSearchOsmFixture } from "@/lib/map-search-osm-cache";
 import {
   buildStoreMapLocationBadge,
@@ -111,6 +119,18 @@ export type MarketSearchIdentityOptions = {
   env?: StoreIdentityEnv;
   membership?: ChainMembershipSnapshot;
 };
+
+async function loadGroceryMergeChains(): Promise<GroceryMergeChain[] | undefined> {
+  if (!process.env.DATABASE_URL) {
+    return undefined;
+  }
+  try {
+    return groceryMergeChainsFromRegistry(await listChainRegistry());
+  } catch (error) {
+    logServerError("market-search.grocery-merge-chains", error);
+    return undefined;
+  }
+}
 
 export async function getMarketSearchExperience(
   radiusMiles: number,
@@ -268,7 +288,19 @@ export async function getMarketSearchExperience(
     longitude: location.longitude,
     radiusMiles,
   });
-  if (osmGroceryPlaces.hiddenIds.length > 0) {
+  if (osmGroceryPlaces.ok) {
+    const openGroceryIds = new Set(osmGroceryPlaces.places.map((place) => place.id));
+    const hiddenOsmIds = new Set(osmGroceryPlaces.hiddenIds);
+    mergedCatalogStores = mergedCatalogStores.filter((store) => {
+      if (!isOsmGroceryCatalogId(store.id)) {
+        return true;
+      }
+      if (hiddenOsmIds.has(store.id)) {
+        return false;
+      }
+      return openGroceryIds.has(store.id);
+    });
+  } else if (osmGroceryPlaces.hiddenIds.length > 0) {
     const hiddenOsmIds = new Set(osmGroceryPlaces.hiddenIds);
     mergedCatalogStores = mergedCatalogStores.filter(
       (store) => !hiddenOsmIds.has(store.id),
@@ -277,6 +309,10 @@ export async function getMarketSearchExperience(
   mergedCatalogStores = mergeOsmGroceryPlaces(
     mergedCatalogStores,
     osmGroceryPlaces.places,
+  );
+  mergedCatalogStores = collapseGroceryFileDuplicateStores(
+    mergedCatalogStores,
+    await loadGroceryMergeChains(),
   );
 
   let nearbyStores = buildNearbyStoresForSearch(

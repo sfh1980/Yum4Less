@@ -380,6 +380,11 @@ export function migrationEffectPresent(version, db) {
           ),
         ) === 1
       );
+    case "049":
+      return (
+        db.columnExists("chain_registry", "priced_good_nights") &&
+        db.columnExists("chain_registry", "price_graduated")
+      );
     default:
       return false;
   }
