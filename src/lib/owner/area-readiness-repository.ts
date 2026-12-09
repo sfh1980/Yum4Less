@@ -30,6 +30,10 @@ import {
   type AreaReadinessZip,
 } from "@/lib/owner/area-readiness";
 import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
+import {
+  isMissingSameAdSchema,
+  loadLatestSameAdReport,
+} from "@/lib/same-ad/same-ad-repository";
 
 export type AreaReadinessReport = {
   flyerZipCode: string | null;
@@ -77,7 +81,7 @@ function chainIdForName(
 
 /**
  * Read-only readiness for every active ZIP. No retailer, Flipp, or Overpass call.
- * "Same ad as anchor" is left unchecked.
+ * "Same ad as anchor" is filled from the latest saved same-ad check.
  */
 export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
   const [zipCodes, markets, registryRows] = await Promise.all([
@@ -312,5 +316,30 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
     );
   }
 
-  return { flyerZipCode, areas, ...(notice ? { notice } : {}) };
+  let sameAdNotice: string | undefined;
+  try {
+    const saved = await loadLatestSameAdReport();
+    if (saved) {
+      for (const area of areas) {
+        const labels = saved.labelsByZip.get(area.zipCode);
+        if (!labels) {
+          continue;
+        }
+        for (const chain of area.chains) {
+          const label = labels.get(chain.chainId);
+          if (label) {
+            chain.sameAdAsAnchor = label;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    if (!isMissingSameAdSchema(error)) {
+      throw error;
+    }
+    sameAdNotice = "Same-ad results need migration 050.";
+  }
+
+  const combinedNotice = [notice, sameAdNotice].filter(Boolean).join(" ");
+  return { flyerZipCode, areas, ...(combinedNotice ? { notice: combinedNotice } : {}) };
 }

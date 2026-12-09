@@ -1046,6 +1046,8 @@ export type MorningReportInput = {
   outsideCheckPending?: boolean;
   codeTestsLine?: string;
   siteCheckLine?: string;
+  /** Latest same-ad check. Informational. Does not set Needs you. */
+  sameAdLines?: readonly string[];
 };
 
 export function composeMorningReport(input: MorningReportInput): {
@@ -1149,6 +1151,12 @@ export function composeMorningReport(input: MorningReportInput): {
 
   if (!input.discordConfigured) {
     lines.push("Discord was not sent. The morning webhook is not set.");
+  }
+
+  for (const line of input.sameAdLines ?? []) {
+    if (line.trim()) {
+      lines.push(line);
+    }
   }
 
   if (input.groceryFileIsStoreSource) {

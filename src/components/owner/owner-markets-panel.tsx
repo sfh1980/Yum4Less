@@ -86,6 +86,7 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
   const [reachError, setReachError] = useState<string | undefined>();
   const [readinessAreas, setReadinessAreas] = useState<AreaReadinessZip[]>([]);
   const [readinessNotice, setReadinessNotice] = useState<string | undefined>();
+  const [queuingSameAd, setQueuingSameAd] = useState(false);
 
   const mapShades = useMemo(() => {
     const listed = coverageShades.filter(
@@ -346,8 +347,40 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
       <p className="panel-copy">
         Read-only. Density and radius are the fence this ZIP already uses.
         Store counts are grocery-file pins inside that fence. Same ad as
-        anchor stays unchecked until a later pass.
+        anchor comes from the latest same-ad check. Unconfirmed means that
+        ZIP was not sampled or the check stopped.
       </p>
+      <div className="action-row owner-coverage-search-row">
+        <button
+          className="secondary-button"
+          disabled={queuingSameAd || !adminKey.trim()}
+          onClick={() => {
+            void (async () => {
+              setQueuingSameAd(true);
+              setError(undefined);
+              try {
+                const response = await fetch("/api/owner/same-ad-check", {
+                  method: "POST",
+                  headers: authHeaders(adminKey),
+                });
+                const json = (await response.json()) as { ok?: boolean; message?: string; error?: string };
+                if (!response.ok || !json.ok) {
+                  setError(json.error ?? "The same-ad check could not be queued.");
+                  return;
+                }
+                setStatus(json.message ?? "Queued for the ingest worker.");
+              } catch {
+                setError("The same-ad check could not be queued.");
+              } finally {
+                setQueuingSameAd(false);
+              }
+            })();
+          }}
+          type="button"
+        >
+          {queuingSameAd ? "Queuing…" : "Check same ad"}
+        </button>
+      </div>
       {readinessNotice ? (
         <p className="panel-copy" role="status">
           {readinessNotice}

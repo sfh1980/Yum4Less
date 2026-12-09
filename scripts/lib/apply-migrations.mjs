@@ -385,6 +385,8 @@ export function migrationEffectPresent(version, db) {
         db.columnExists("chain_registry", "priced_good_nights") &&
         db.columnExists("chain_registry", "price_graduated")
       );
+    case "050":
+      return db.tableExists("same_ad_checks") && db.tableExists("same_ad_runs");
     default:
       return false;
   }

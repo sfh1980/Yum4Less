@@ -17,6 +17,7 @@ export type IngestJobRow = {
 const JOB_PRIORITY: Record<IngestJobKind, number> = {
   "map-catalog": 20,
   "weekly-ad": 30,
+  "same-ad-check": 35,
   "snap-ensure": 40,
   "provider-sync": 50,
   "themealdb-from-sales": 60,
@@ -51,11 +52,34 @@ export async function enqueueScheduledIngestJobs(input?: {
       );
       inserted += result.rowCount ?? 0;
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (kind === "same-ad-check" && /ingest_jobs_kind_check/i.test(message)) {
+        logServerError("ingest-jobs.enqueue", error, { kind, runDate });
+        continue;
+      }
       logServerError("ingest-jobs.enqueue", error, { kind, runDate });
       throw error;
     }
   }
   return inserted;
+}
+
+/** Owner button. Runs on the ingest worker even when tonight is not changeover. */
+export async function enqueueManualSameAdCheck(input?: {
+  runDate?: string;
+}): Promise<boolean> {
+  const runDate = input?.runDate ?? utcRunDate();
+  const result = await getDbPool().query(
+    `
+      insert into ingest_jobs (
+        id, kind, job_key, run_date, status, priority
+      )
+      values ($1, 'same-ad-check', 'manual', $2::date, 'queued', $3)
+      on conflict (kind, job_key, run_date) do nothing
+    `,
+    [randomUUID(), runDate, JOB_PRIORITY["same-ad-check"]],
+  );
+  return (result.rowCount ?? 0) > 0;
 }
 
 export async function claimNextIngestJob(): Promise<IngestJobRow | null> {

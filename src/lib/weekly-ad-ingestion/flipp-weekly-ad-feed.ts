@@ -29,6 +29,8 @@ export type FlippFlyerSummary = {
   name?: string;
   categories?: string[];
   categories_csv?: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
 };
 
 export type FlippFlyersResponse = {

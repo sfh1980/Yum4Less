@@ -71,7 +71,7 @@ if (!weeklyOnly && !providerOnly) {
   }
 }
 
-// Step order: map-catalog → weekly-ad → snap-ensure → provider-sync → themealdb-from-sales → ranked-price-freshness
+// Step order: map-catalog → weekly-ad → same-ad-check → snap-ensure → provider-sync → themealdb-from-sales → ranked-price-freshness
 // (see src/lib/scheduled-ingest-pipeline.ts + unit test)
 
 if (!weeklyOnly && !providerOnly) {
@@ -99,6 +99,17 @@ if (!providerOnly) {
   if (ingest.status !== 0) {
     console.error("Scheduled ingest failed during weekly-ad pull.");
     process.exit(ingest.status ?? 1);
+  }
+
+  const sameAd = spawnNodeScript(
+    "scripts/check-same-ad.ts",
+    useFixture ? ["--fixture"] : [],
+    { env: process.env },
+  );
+  if (sameAd.status !== 0) {
+    console.warn(
+      `[${new Date().toISOString()}] Same-ad check did not finish (exit ${sameAd.status ?? 1}). The night continues. Prices were not changed.`,
+    );
   }
 }
 
