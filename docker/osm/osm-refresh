@@ -40,9 +40,9 @@ DEFAULT_UPDATE_MAX_MB = 2048
 USER_AGENT = "yum4less-osm/1.0 (TrueNAS homelab weekly grocery extract)"
 
 # amenity=fuel stays out.
-# shop=convenience stays out of this extract: no current weekly-ad adapter is
-# primarily convenience, and variety_store already covers Dollar General.
-# The loader still keeps a convenience row when a weekly-ad chain name matches.
+# shop=convenience is in the extract so a real small grocer can be loaded.
+# The loader keeps that pin only when the name has a grocery word, or when a
+# weekly-ad chain name matches. Fuel is not in this filter.
 GROCERY_FILTERS = (
     "nwr/shop=supermarket",
     "nwr/shop=grocery",
@@ -50,6 +50,7 @@ GROCERY_FILTERS = (
     "nwr/shop=wholesale",
     "nwr/shop=department_store",
     "nwr/shop=variety_store",
+    "nwr/shop=convenience",
 )
 
 

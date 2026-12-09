@@ -203,6 +203,25 @@ describe("osm food retail discovery", () => {
     expect(shouldKeepOsmFoodRetailShop("variety_store", "Five Below")).toBe(false);
     expect(shouldKeepOsmFoodRetailShop("bakery", "Cosmic Cookies Bakey")).toBe(false);
     expect(shouldKeepOsmFoodRetailShop("convenience", "Wawa")).toBe(false);
+    expect(shouldKeepGroceryMapPin({ shopTag: "convenience", name: "Stella's Grocery" })).toBe(true);
+    expect(shouldKeepGroceryMapPin({ shopTag: "convenience", name: "Oceans Grocery" })).toBe(true);
+    expect(
+      shouldKeepGroceryMapPin({
+        shopTag: "convenience",
+        name: "Nick's Produce & International Food Market",
+      }),
+    ).toBe(true);
+    expect(shouldKeepGroceryMapPin({ shopTag: "convenience", name: "7-Eleven" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ shopTag: "convenience", name: "Fas Mart" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ shopTag: "convenience", name: "24/7 Market" })).toBe(false);
+    expect(shouldKeepGroceryMapPin({ shopTag: "fuel", name: "Stella's Grocery" })).toBe(false);
+    expect(
+      shouldKeepGroceryMapPin({
+        shopTag: "convenience",
+        amenity: "fuel",
+        name: "Stella's Grocery",
+      }),
+    ).toBe(false);
     expect(shouldKeepOsmFoodRetailShop("supermarket", "Fixture Market")).toBe(true);
     expect(shouldKeepOsmFoodRetailShop("grocery", "Fixture Small Grocer")).toBe(true);
     expect(shouldKeepOsmFoodRetailShop("greengrocer", "Fixture Greens")).toBe(true);

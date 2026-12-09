@@ -92,10 +92,11 @@ export function groceryPlaceKind(shopTag: string, _name: string): StoreKind {
 
 /**
  * Shared grocery keep rule.
- * Convenience and fuel stay out unless a weekly-ad adapter chain matches
- * (fuel never matches). That chain-name keep applies only when a shop tag
- * is present. A department store or variety store is kept only when the
- * name or brand matches and the shop tag is there.
+ * Fuel stays out. A convenience shop stays when the name has Grocery, Grocer,
+ * Supermarket, Produce, or Mercado as a whole word, or when a weekly-ad chain
+ * name matches. Market and Mart do not count. That chain-name keep applies
+ * only when a shop tag is present. A department store or variety store is kept
+ * only when the name or brand matches and the shop tag is there.
  */
 export function explainOsmGrocerySkip(input: {
   tags: Record<string, string>;

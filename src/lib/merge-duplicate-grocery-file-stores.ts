@@ -14,8 +14,12 @@ import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
  * One-time cleanup for grocery-file duplicates already saved in `stores`.
  *
  * Price rows on the duplicate are the cluster copy of the keeper's flyer.
- * A row the keeper already has (same ingredient and source record) is deleted.
- * A row the keeper does not have is moved, so the only copy is not lost.
+ * A row the keeper already has is deleted. The match is ingredient, source name,
+ * and source record with that row's own "<store id>:" prefix removed. The night
+ * writes that prefix in weekly-ad-offer-sync and discovered-chain-flyer
+ * (`storeId:ingredientId:productName`). A row the keeper does not have is moved,
+ * and a prefixed record id is rewritten to the keeper's id so the next ingest
+ * updates that row.
  * Deleting the duplicate store then cascades nothing that was already moved.
  * This script does not add a migration and does not call a retailer.
  */
@@ -41,6 +45,32 @@ type StoreCleanupRow = {
   created_at: Date | null;
   identity_sources: string[] | null;
 };
+
+/**
+ * The nightly write prefixes source_record_id with the store id. Strip only
+ * that row's id. Any other leading text stays, so an unprefixed id still matches
+ * an unprefixed id.
+ */
+function recordTailSql(rowAlias: string, storeParam: string): string {
+  return `
+    case
+      when left(coalesce(${rowAlias}.source_record_id, ''), char_length(${storeParam}::text) + 1)
+        = ${storeParam}::text || ':'
+      then substring(${rowAlias}.source_record_id from char_length(${storeParam}::text) + 2)
+      else coalesce(${rowAlias}.source_record_id, '')
+    end
+  `;
+}
+
+function samePriceCopySql(): string {
+  const keepTail = recordTailSql("keep_row", "$1");
+  const dropTail = recordTailSql("drop_row", "$2");
+  return `
+    keep_row.ingredient_id = drop_row.ingredient_id
+    and coalesce(keep_row.source_name, '') = coalesce(drop_row.source_name, '')
+    and ${keepTail} = ${dropTail}
+  `;
+}
 
 export function formatGroceryFileCleanupLine(pair: GroceryFileCleanupPair): string {
   const miles = pair.distanceMiles.toFixed(2);
@@ -115,8 +145,7 @@ async function describePairPrices(
               select 1
               from price_observations as keep_row
               where keep_row.store_id = $1
-                and keep_row.ingredient_id = drop_row.ingredient_id
-                and coalesce(keep_row.source_record_id, '') = coalesce(drop_row.source_record_id, '')
+                and ${samePriceCopySql()}
             )
         ) as copies_to_delete,
         (
@@ -127,8 +156,7 @@ async function describePairPrices(
               select 1
               from price_observations as keep_row
               where keep_row.store_id = $1
-                and keep_row.ingredient_id = drop_row.ingredient_id
-                and coalesce(keep_row.source_record_id, '') = coalesce(drop_row.source_record_id, '')
+                and ${samePriceCopySql()}
             )
         ) as rows_to_move
     `,
@@ -228,14 +256,20 @@ async function applyOnePair(client: PoolClient, pair: GroceryFileCleanupPair): P
   await client.query(
     `
       update price_observations as drop_row
-      set store_id = $1
+      set
+        store_id = $1,
+        source_record_id = case
+          when left(coalesce(drop_row.source_record_id, ''), char_length($2::text) + 1)
+            = $2::text || ':'
+          then $1::text || substring(drop_row.source_record_id from char_length($2::text) + 1)
+          else drop_row.source_record_id
+        end
       where drop_row.store_id = $2
         and not exists (
           select 1
           from price_observations as keep_row
           where keep_row.store_id = $1
-            and keep_row.ingredient_id = drop_row.ingredient_id
-            and coalesce(keep_row.source_record_id, '') = coalesce(drop_row.source_record_id, '')
+            and ${samePriceCopySql()}
         )
     `,
     [pair.keepId, pair.dropId],

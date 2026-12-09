@@ -27,10 +27,10 @@ KEPT_NAMES = (
     "Fixture Wholesale",
     "Fixture Department",
     "Fixture Variety",
-)
-DROPPED_NAMES = (
     "Fixture Convenience",
     "Fixture Convenience Way",
+)
+DROPPED_NAMES = (
     "Fixture Fuel",
     "Fixture Bakery",
     "Fixture Butcher",
@@ -122,6 +122,7 @@ def measure_filter_peak(source_pbf: Path, work: Path) -> int:
         "nwr/shop=wholesale",
         "nwr/shop=department_store",
         "nwr/shop=variety_store",
+        "nwr/shop=convenience",
     ]
     pid = os.fork()
     if pid == 0:

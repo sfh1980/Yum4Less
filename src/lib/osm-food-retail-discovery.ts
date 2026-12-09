@@ -164,8 +164,15 @@ export function nameMatchesWeeklyAdAdapter(value: string | null | undefined): bo
  * and grocery-file fill.
  * Fuel never stays. A weekly-ad chain name or brand (owner rule 3) keeps the
  * pin only when a shop tag is present, whatever its value. No shop tag is not
- * kept. Convenience stays only when that same rule matches.
+ * kept. A convenience shop is kept when its name has Grocery, Grocer,
+ * Supermarket, Produce, or Mercado as a whole word. Market and Mart do not.
  */
+const SMALL_GROCER_NAME_WORD = /\b(?:grocery|grocer|supermarket|produce|mercado)\b/i;
+
+export function convenienceNameIsSmallGrocer(name: string | null | undefined): boolean {
+  return SMALL_GROCER_NAME_WORD.test(name ?? "");
+}
+
 export function classifyGroceryMapPin(input: {
   shopTag?: string | null;
   name?: string | null;
@@ -190,6 +197,9 @@ export function classifyGroceryMapPin(input: {
     shop &&
     (nameMatchesWeeklyAdAdapter(input.name) || nameMatchesWeeklyAdAdapter(input.brand))
   ) {
+    return "keep";
+  }
+  if (shop === "convenience" && convenienceNameIsSmallGrocer(input.name)) {
     return "keep";
   }
   if (shop === "convenience" || amenity === "convenience") {
