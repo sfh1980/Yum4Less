@@ -1,0 +1,96 @@
+/**
+ * Compare ad identity across active ZIPs and a sample of stores.
+ *
+ * Default saves the result. --dry-run prints and does not write.
+ * --fixture makes no network call and does not write.
+ * Without --force, a night that is not the changeover weekday exits 0.
+ * The weekly-ad copy is not changed. This script does not write price rows.
+ *
+ * NAS, after migration 050 is applied:
+ *   sudo docker exec -w /app yum4less-ingest npx tsx scripts/check-same-ad.ts --force
+ * Save the printed lines into the vault note for that run.
+ */
+import { readBusinessTimeZone } from "@/lib/business-time-zone";
+import { loadEnvLocal } from "@/lib/load-env-local";
+import {
+  currentAdWeek,
+  isChangeoverNight,
+  readChangeoverWeekday,
+} from "@/lib/same-ad/same-ad-group";
+import { loadSameAdPlan } from "@/lib/same-ad/same-ad-plan";
+import { saveSameAdRun } from "@/lib/same-ad/same-ad-repository";
+import { formatSameAdRunLog, runSameAdCheck } from "@/lib/same-ad/same-ad-run";
+
+loadEnvLocal();
+
+const args = new Set(process.argv.slice(2));
+const dryRun = args.has("--dry-run");
+const fixture = args.has("--fixture") || process.env.YUM4LESS_WEEKLY_AD_FIXTURE === "1";
+const force = args.has("--force");
+
+function gapMs(): number {
+  const parsed = Number(process.env.YUM4LESS_SAME_AD_GAP_MS ?? "1500");
+  if (!Number.isFinite(parsed)) {
+    return 1500;
+  }
+  return Math.min(2000, Math.max(1000, parsed));
+}
+
+function samplePerGroup(): number {
+  const parsed = Number(process.env.YUM4LESS_SAME_AD_SAMPLE ?? "3");
+  if (!Number.isFinite(parsed)) {
+    return 3;
+  }
+  return Math.min(10, Math.max(1, Math.trunc(parsed)));
+}
+
+async function main() {
+  if (fixture) {
+    console.log("Fixture same-ad check. No requests. Nothing saved.");
+    return;
+  }
+
+  const timeZone = readBusinessTimeZone();
+  const changeover = readChangeoverWeekday();
+  const now = new Date();
+  if (!force && !isChangeoverNight(now, timeZone, changeover)) {
+    console.log(
+      `Not ${changeover}. Same-ad check waits for changeover night. Pass --force to run now.`,
+    );
+    return;
+  }
+
+  const plan = await loadSameAdPlan();
+  if (!plan.anchorZip) {
+    console.log("No active ZIP. Nothing to compare.");
+    return;
+  }
+
+  const { createLiveSameAdFetchers } = await import("../src/lib/same-ad/same-ad-live");
+  const result = await runSameAdCheck({
+    adWeek: currentAdWeek(now, timeZone, changeover),
+    anchorZip: plan.anchorZip,
+    zipCodes: plan.zipCodes,
+    chains: plan.chains,
+    stores: plan.stores,
+    touchingByZip: plan.touchingByZip,
+    fetchers: createLiveSameAdFetchers(),
+    samplePerGroup: samplePerGroup(),
+    gapMs: gapMs(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+
+  for (const line of formatSameAdRunLog(result)) {
+    console.log(line);
+  }
+  if (dryRun) {
+    console.log("Dry run. Nothing saved.");
+    return;
+  }
+  await saveSameAdRun(result);
+  console.log(`Saved same-ad check for ad week ${result.adWeek}.`);
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+});

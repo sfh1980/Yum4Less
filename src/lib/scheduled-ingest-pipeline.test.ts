@@ -12,6 +12,7 @@ const SCHEDULED_SCRIPT_PATH = join(
 const STEP_MARKERS: Record<(typeof SCHEDULED_INGEST_STEP_ORDER)[number], string> = {
   "map-catalog": "ingest:map-catalog",
   "weekly-ad": "run-weekly-ad-ingest.mjs",
+  "same-ad-check": "check-same-ad.ts",
   "snap-ensure": "ensure-snap-context.mjs",
   "provider-sync": "sync:provider-prices",
   "themealdb-from-sales": "ingest:themealdb:from-sales",

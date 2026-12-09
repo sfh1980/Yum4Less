@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-08, same-ad check)
+
+**This slice (branch `fix/same-ad-check`, not on yum4less.com):** Once a week, on the changeover weekday (Wednesday in `YUM4LESS_BUSINESS_TIME_ZONE` unless `YUM4LESS_AD_CHANGEOVER_WEEKDAY` says otherwise), the night runs a same-ad check as its own job. It does not fail the night, and it does not change which prices are copied. One Flipp flyer list is read per active ZIP. Chains whose registry row is Flipp or a hybrid Flipp pass are grouped by flyer id and dates against the anchor ZIP: same, different, or missing. A hybrid chain with a locator and no official price API (Publix) is sampled, up to 3 stores in each touching-ZIP group, and grouped by the page's content hash. A `retailer_json` or `retailer_html` chain (Target, Whole Foods) compares up to 3 stores by the share of item names that carry the same price. Results go in `same_ad_checks` and `same_ad_runs` (`050`). The readiness column shows same, different, missing, or unconfirmed. The morning line is informational. A chain that is not shopper-ranked and has a flyer in any ZIP gets its own line. `scripts/check-same-ad.ts --dry-run` prints and does not save. `--force` runs on a night that is not the changeover. `/owner` queues the job for the ingest worker. `npm test` **1678/1678**. Integration **84/84**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
+
 ## Resume (as of 2026-12-08, grocery-file duplicates)
 
 **This slice (branch `fix/grocery-file-duplicate-stores`, not on yum4less.com):** A grocery-file pin joins an existing store of the same chain within 0.25 miles. The existing store's chain comes from its id prefix, source, or identity, so a shopping-center name such as Virginia Center Marketplace still matches Publix. Two grocery-file rows of the same chain inside that distance collapse to one; a node is kept over a building way. Two different chains never merge. Two locator rows never merge. The night drops those duplicate ids before it copies a flyer, so the copy is not written twice. `scripts/merge-duplicate-grocery-file-stores.ts` is dry-run unless `--apply` is passed. It keeps the locator or older row, deletes price rows the keeper already has, and moves price rows the keeper does not have. It does not run from a migration. An `osm-node` or `osm-way` store that is not an open grocery-file row is hidden from the night and the map and is not deleted. Migration `049` stores `priced_good_nights` and `price_graduated`. A shopper-ranked chain that has not had three nights with at least one store priced stays a report line and does not fail the night. Target is not parked. Chains that already have a matching price source start graduated. The morning line for a chain that has not started is `Target: not priced yet (new chain, 0 of 3 good nights)`. `npm test` **1667/1667**. Integration **83/83**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
@@ -424,6 +428,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-08 — Same-ad check across active ZIPs
+
+**Theme:** Touching ZIP outlines were being treated as one ad. Nothing had checked that those ZIPs actually share a flyer.
+
+**Shipped:** Migration `050` stores one result per ZIP or store, chain, and ad week, plus a run row. The chain's check comes from `chain_registry` columns: Flipp or hybrid-with-a-Flipp-name uses the flyer list; a locator hybrid with no official price API uses a store-page sample; `retailer_json` and `retailer_html` compare store promotions. One flyer-list call per active ZIP. Calls wait 1–2 seconds, retry a 5xx, and stop on 403 or 429. The job is `same-ad-check`, fail-soft, on changeover night. `scripts/check-same-ad.ts` and the Markets button queue or run it. The readiness column and the morning note read the saved result. A parked chain with a flyer in any ZIP is named. The weekly-ad copy is unchanged.
+
+**Limits:** Not on yum4less.com until this branch is on master and ingest migrate applies `050`. Before that, the enqueue skips this job if the kind check rejects it, and the morning note omits the line. Results do not stop a ZIP from receiving the anchor flyer. That wait is prompt 3. Two stores closer than the sample of 3 are not all read. Touching outlines only choose which Publix stores are sampled. No live retailer, Flipp, Overpass, or yum4less.com request was made in this session. A pass is not more dinners.
+
+**Evidence:** This session. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm test` **1678/1678** (284 files). `npm run test:integration` **84/84** (28 files) on `yum4less_test`. The fixture check marks same, different, and missing flyers, two Publix groups, a 67% Target overlap, a 403 that stops the next ZIP, and a Walmart flyer line. The save test leaves `price_observations` unchanged. `npm run build` exit 0 (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. E2e was not run. Shopper text did not change.
 
 ### 2026-12-08 — Grocery-file duplicates and a quiet first nights for a new chain
 
@@ -3830,6 +3844,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-08 | **A same-ad check records whether active ZIPs share an ad. It does not change the copy.** One Flipp flyer list per active ZIP. Group by flyer identity. A store-page chain is sampled, up to 3 stores per touching-ZIP group. A retailer JSON or HTML chain compares up to 3 stores by item-price overlap. Touching outlines are only a sample hint. Save per ZIP or store, chain, and ad week (`050`). Run on the changeover weekday as job `same-ad-check`, fail-soft, plus `scripts/check-same-ad.ts` and the `/owner` button. Show same, different, missing, or unconfirmed. A chain that is not shopper-ranked and has a flyer in any ZIP is named. Prompt 3 decides when a different ad stops the copy. | **Active** (fills the unchecked column from the 2026-12-04 same-ad approval; the "stop copying" half waits for prompt 3) |
 | 2026-12-08 | **A grocery-file pin joins the store we already know is that chain, within 0.25 miles.** The chain comes from the registry: id prefix, adapter or locator source, or identity source. The shopping-center name is not the chain. Two grocery-file rows of the same chain inside that distance become one; a node is kept over a way. Different chains never merge. Two locator rows never merge. The 0.05-mile catalog-twin rule is unchanged. The night collapses those duplicates before it copies a flyer. Cleanup is `scripts/merge-duplicate-grocery-file-stores.ts` (dry-run unless `--apply`). It deletes a price the keeper already has and moves a price the keeper does not have. An `osm-*` row that is not an open grocery-file row is hidden, not deleted. | **Active** (narrows the Kroger-or-Publix half of the 2026-12-04 grocery-file row) |
 | 2026-12-08 | **A shopper-ranked chain is fail-soft until it has priced stores on three nights.** `049` stores `priced_good_nights` and `price_graduated`. A chain that already has a matching price source starts graduated. Target is not parked. Until graduation its errors are report lines and do not fail the night. After graduation the existing fail-loud rule applies. The morning line counts good nights out of 3. | **Active** |
 | 2026-12-07 | **A weekly-ad chain name keeps a pin only when a shop tag is present.** Any shop value counts. A name or brand match with no shop tag is not kept and is counted as other, unless fuel or convenience already claimed it. The loader, the old Overpass path, the map read, and the grocery-file fill share that rule. A missing shop tag does not crash the loader. | **Active** (narrows the chain-name half of the 2026-12-02 grocery-pin row) |
@@ -4040,6 +4055,11 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (same-ad check) | 2026-12-08 | **1678/1678** pass (284 files). |
+| `npm run typecheck` (same slice) | 2026-12-08 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-08 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-08 | **84/84** pass (28 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-08 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). `/faq` and `/terms` stay `○`. |
 | `npm test` (grocery-file duplicates) | 2026-12-08 | **1667/1667** pass (283 files). First run failed the `049` effect probe; rerun after the probe passed. |
 | `npm run typecheck` (same slice) | 2026-12-08 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-08 | **Pass** (exit 0). |
@@ -4586,6 +4606,7 @@ Full chat prose lives in agent transcripts; use these links for deep context.
 
 | When | Topic | Transcript |
 |------|-------|------------|
+| 2026-12-08 | Same-ad check across active ZIPs | [Same-ad check](8866ceb0-f197-4d22-b4e7-c5782c6b0b31) |
 | 2026-12-08 | Grocery-file store duplicates and chain graduation | [Grocery-file duplicates](8866ceb0-f197-4d22-b4e7-c5782c6b0b31) |
 | 2026-11-16 | Shopper round: dead ends, estimate wording, follow-up | [Shopper round](d7160a2c-2773-43f8-bf3c-8a3e33b827c0) |
 | 2026-11-16 | Coverage sentence, usage events, area waitlist | [First users](8cf546a9-5cf6-4183-94a5-620ef83509da) |
