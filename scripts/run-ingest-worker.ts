@@ -8,7 +8,7 @@ loadEnvLocal();
 
 const once = process.argv.includes("--once");
 
-function spawnJob(kind: string) {
+function spawnJob(kind: string, jobKey: string) {
   const npm = (args: string[]) =>
     spawnSync("npm", args, { stdio: "inherit", env: process.env, shell: true });
 
@@ -17,6 +17,12 @@ function spawnJob(kind: string) {
       return process.env.YUM4LESS_MAP_CATALOG_FIXTURE === "1"
         ? npm(["run", "ingest:map-catalog:fixture"])
         : npm(["run", "ingest:map-catalog"]);
+    case "same-ad-check":
+      return npm([
+        "run",
+        "check:same-ad",
+        ...(jobKey === "manual" ? ["--", "--force"] : []),
+      ]);
     case "weekly-ad":
       return spawnSync(
         "node",
@@ -63,7 +69,7 @@ async function main() {
     console.log(
       `[${new Date().toISOString()}] Worker running ${job.kind} (${job.id})`,
     );
-    const spawned = spawnJob(job.kind);
+    const spawned = spawnJob(job.kind, job.jobKey);
     const status = spawned.status ?? 1;
     if (status === 0) {
       await finishIngestJob({ id: job.id, status: "succeeded" });

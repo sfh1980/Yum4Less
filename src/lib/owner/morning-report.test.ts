@@ -104,6 +104,21 @@ describe("morning report", () => {
     expect(note.needsAttention).toBe(false);
   });
 
+  it("prints the same-ad line without asking for attention", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      sameAdLines: [
+        "Same-ad check: Food Lion 21/21 ZIPs match; Publix 2 groups; Target stores differ (64% overlap).",
+        "Walmart: a flyer is listed for at least one active ZIP.",
+      ],
+    });
+    expect(note.body).toContain(
+      "Same-ad check: Food Lion 21/21 ZIPs match; Publix 2 groups; Target stores differ (64% overlap).",
+    );
+    expect(note.body).toContain("Walmart: a flyer is listed for at least one active ZIP.");
+    expect(note.needsAttention).toBe(false);
+  });
+
   it("uses the New York calendar date", () => {
     expect(morningReportDate(new Date("2026-10-12T03:30:00Z"))).toBe("2026-10-11");
     expect(morningReportDate(new Date("2026-10-12T16:00:00Z"))).toBe("2026-10-12");

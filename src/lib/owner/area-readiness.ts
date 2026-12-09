@@ -1,5 +1,15 @@
 export const SAME_AD_AS_ANCHOR_NOT_CHECKED = "not checked yet" as const;
 
+export const SAME_AD_AS_ANCHOR_VALUES = [
+  "same",
+  "different",
+  "missing",
+  "unconfirmed",
+  SAME_AD_AS_ANCHOR_NOT_CHECKED,
+] as const;
+
+export type SameAdAsAnchor = (typeof SAME_AD_AS_ANCHOR_VALUES)[number];
+
 export const IN_FLYER_CLUSTER_LABEL = "in the flyer cluster";
 export const OUTSIDE_FLYER_CLUSTER_LABEL = "outside the flyer cluster";
 
@@ -46,7 +56,7 @@ export type AreaReadinessChainRow = {
   storeCount: number;
   adapter: AreaReadinessAdapter;
   freshPriceRows: number;
-  sameAdAsAnchor: typeof SAME_AD_AS_ANCHOR_NOT_CHECKED;
+  sameAdAsAnchor: SameAdAsAnchor;
   gap: AreaReadinessGap | null;
 };
 
@@ -108,7 +118,7 @@ function adapterFor(chain: AreaReadinessRegistryChain | undefined): AreaReadines
 
 /**
  * One readiness row for an active ZIP. Chain facts come from `chain_registry`
- * rows passed in. "Same ad as anchor" stays unchecked until a later pass.
+ * rows passed in. "Same ad as anchor" uses a saved check when one exists.
  */
 export function buildAreaReadinessZip(input: {
   zipCode: string;
@@ -118,6 +128,7 @@ export function buildAreaReadinessZip(input: {
   pins: readonly AreaReadinessPin[];
   stores: readonly AreaReadinessStore[];
   registry: readonly AreaReadinessRegistryChain[];
+  sameAdByChain?: ReadonlyMap<string, SameAdAsAnchor>;
 }): AreaReadinessZip {
   const registryById = new Map(input.registry.map((chain) => [chain.chainId, chain]));
   const chainIds = new Set<string>();
@@ -151,7 +162,8 @@ export function buildAreaReadinessZip(input: {
       storeCount: pinsInStores,
       adapter: adapterFor(registry),
       freshPriceRows,
-      sameAdAsAnchor: SAME_AD_AS_ANCHOR_NOT_CHECKED,
+      sameAdAsAnchor:
+        input.sameAdByChain?.get(chainId) ?? SAME_AD_AS_ANCHOR_NOT_CHECKED,
       gap: readinessGapForChain({
         pinCount: pins.length,
         pinsInStores,

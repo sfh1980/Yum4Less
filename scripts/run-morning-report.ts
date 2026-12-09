@@ -10,6 +10,10 @@ import { fetchCloudflareMorning } from "@/lib/owner/cloudflare-morning-client";
 import { postMorningDiscord } from "@/lib/owner/morning-discord";
 import { logMorningChainPriceFailure, loadMorningChainPriceFacts } from "@/lib/owner/morning-chain-prices";
 import {
+  isMissingSameAdSchema,
+  loadLatestSameAdReport,
+} from "@/lib/same-ad/same-ad-repository";
+import {
   appendMorningIssue,
   chainPriceExceptionsInNote,
   COVERAGE_BASELINE_MORNINGS,
@@ -279,6 +283,20 @@ export async function runMorningReport(): Promise<void> {
       }
     }
   }
+  let sameAdLines: string[] = [];
+  try {
+    const saved = await loadLatestSameAdReport();
+    if (saved?.summary) {
+      sameAdLines.push(saved.summary);
+    }
+    if (saved) {
+      sameAdLines.push(...saved.parkedFlyerLines);
+    }
+  } catch (error) {
+    if (!isMissingSameAdSchema(error)) {
+      throw error;
+    }
+  }
   let note = composeMorningReport({
     weekday,
     codeTests: todayCodeTests,
@@ -317,6 +335,7 @@ export async function runMorningReport(): Promise<void> {
     recipeImportPriorMisses,
     recipeImportNeedsYouAfter,
     ...(cloudflare ? { cloudflare } : {}),
+    ...(sameAdLines.length > 0 ? { sameAdLines } : {}),
   });
 
   const checksReported = outsideChecksAreReported(todayCodeTests, todaySiteCheck);
