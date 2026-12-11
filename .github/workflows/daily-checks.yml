@@ -1,22 +1,29 @@
 name: Daily checks
 
-# 09:20 UTC is 5:20am Eastern during daylight time and 4:20am Eastern in winter.
-# 13:47 UTC is the backup when GitHub starts the first schedule hours late.
-# That second run skips, and does not notify, when this workflow already
-# finished successfully today (UTC) on the same branch. A manual run and the
-# 09:20 run always do the full checks.
-# The ingest image writes the morning note at 8:15am container time. This run
-# often starts later; saving the result then rewrites that note. This workflow
-# does not publish an image.
+# The TrueNAS host starts this workflow at 04:20 Eastern. See
+# docs/homelab-deploy.md. Both schedules below stay as backups for a missed
+# dispatch. A schedule run, or a workflow_dispatch whose reason is nas, skips
+# verify, integration, e2e, site, and the morning-note report when another run
+# of this workflow on the same branch already completed verify successfully
+# within the last 20 hours. A manual dispatch with no reason always runs the
+# full checks. If the run lookup fails, the checks run. This workflow does
+# not publish an image.
 on:
   schedule:
     - cron: "20 9 * * *"
     - cron: "47 13 * * *"
   workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this run started. nas is the TrueNAS cron. Leave this empty for a full manual run."
+        required: false
+        type: string
 
 # ubuntu-latest is Ubuntu 26.04. Playwright 1.60.0 cannot install Chromium
 # dependencies on ubuntu26.04-x64, so every job stays on ubuntu-24.04. Move
 # to 26.04 only after a Playwright release that supports it.
+# Actions are pinned to a commit SHA. Dependabot's github-actions updates
+# move the SHA and the trailing version comment together.
 permissions:
   actions: read
   contents: read
@@ -27,66 +34,24 @@ jobs:
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
     steps:
-      - name: Skip the backup when today's checks already passed
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Skip when verify already passed within 20 hours
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          DISPATCH_REASON: ${{ github.event.inputs.reason }}
           THIS_RUN: ${{ github.run_id }}
           THIS_BRANCH: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          skip=false
-          backup_cron="47 13 * * *"
-          if [ "${EVENT_NAME}" = "schedule" ] && [ "${EVENT_SCHEDULE}" = "${backup_cron}" ]; then
-            today="$(date -u +%F)"
-            if ! body="$(curl --fail --silent --show-error --max-time 20 \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/${REPO}/actions/workflows/daily-checks.yml/runs?status=success&per_page=30")"; then
-              echo "Could not list workflow runs. Running the backup."
-            else
-              ids="$(printf '%s' "$body" | jq -r --arg today "$today" --arg branch "$THIS_BRANCH" --arg this "$THIS_RUN" '
-                [ .workflow_runs[]?
-                  | select((.id | tostring) != $this)
-                  | select(.head_branch == $branch)
-                  | select(.conclusion == "success")
-                  | select((.updated_at // "") | startswith($today))
-                  | .id
-                ] | .[]
-              ')"
-              if [ -n "${ids}" ]; then
-                for id in ${ids}; do
-                  if ! jobs="$(curl --fail --silent --show-error --max-time 20 \
-                    -H "Authorization: Bearer ${GH_TOKEN}" \
-                    -H "Accept: application/vnd.github+json" \
-                    -H "X-GitHub-Api-Version: 2022-11-28" \
-                    "https://api.github.com/repos/${REPO}/actions/runs/${id}/jobs?per_page=20")"; then
-                    echo "Could not read jobs for run ${id}. Running the backup."
-                    skip=false
-                    break
-                  fi
-                  passed="$(printf '%s' "$jobs" | jq -r '
-                    [ .jobs[]? | select(.name == "verify" and .conclusion == "success") ] | length
-                  ')"
-                  if [ "${passed}" != "0" ]; then
-                    skip=true
-                    echo "Run ${id} already completed verify successfully on ${today} (UTC)."
-                    break
-                  fi
-                done
-              fi
-            fi
-          fi
-          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
-          if [ "${skip}" = "true" ]; then
-            echo "Skipping this backup run. No notification will be sent."
-          else
-            echo "Running daily checks."
-          fi
+        run: node scripts/ops/daily-checks-skip.mjs
 
   verify:
     needs: skip-check
@@ -94,10 +59,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -132,10 +97,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -152,10 +117,10 @@ jobs:
     if: ${{ !cancelled() && needs.skip-check.outputs.skip != 'true' && needs.verify.result == 'success' && needs.integration.result == 'success' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -179,10 +144,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

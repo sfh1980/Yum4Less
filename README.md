@@ -125,7 +125,7 @@ Expired sale rows stay in `price_observations` as history; unchanged sales with 
 
 **Analytics:** first-party, off by default; rejects coordinates, prices, meal titles, and free text. A 5-digit ZIP is stored only for map-only and area-interest events when the shopper typed one. Optional Cloudflare Web Analytics (`YUM4LESS_CF_WEB_ANALYTICS_TOKEN`) adds Cloudflare's beacon when set; leave it unset to use Cloudflare's automatic setup instead, or to add no third-party script. **Feedback:** `/feedback` when `YUM4LESS_FEEDBACK_ENABLED=1`, including a missing-store request from the store list — see [`docs/feedback-path.md`](docs/feedback-path.md). **FAQ / Terms:** `/faq` and `/terms`. **Owner console:** `/owner` (admin key; Ingredient review, Markets Check/Activate plus a zoomable coverage-area map, Coverage search that lists tracked banners then stores, Analytics scoreboard, feedback). Operator ZIP steps → [`docs/owner-zip-intake.md`](docs/owner-zip-intake.md).
 
-**Semgrep:** CI runs `semgrep ci` when the GitHub repository secret `SEMGREP_APP_TOKEN` is set (Settings → Secrets → Actions). Local Cursor hooks use the optional `semgrep` CLI — not the same token. Lint, unit tests, build, integration, and E2E remain merge gates.
+**Semgrep:** CI runs `semgrep ci` when the GitHub repository secret `SEMGREP_APP_TOKEN` is set (Settings → Secrets → Actions). When that secret is missing, the same job runs `semgrep scan` with the open-source `p/default` ruleset and fails if the scan does not run or reports a finding. Local Cursor hooks use the optional `semgrep` CLI — not the same token. Lint, unit tests, build, integration, and E2E remain merge gates.
 
 ---
 

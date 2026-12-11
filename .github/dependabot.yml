@@ -1,6 +1,16 @@
-# Dependabot version updates — npm ecosystem weekly digest
+# Dependabot version updates — npm and GitHub Actions, weekly.
+# Workflow steps pin each action to a full commit SHA and a trailing version
+# comment on the same line (`uses: owner/action@<sha> # vX.Y.Z`). This
+# github-actions entry is what keeps those pins current: Dependabot matches
+# the comment to the release and opens a pull request that moves the SHA and
+# the version comment together.
 version: 2
 updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
   - package-ecosystem: npm
     directory: /
     schedule:
