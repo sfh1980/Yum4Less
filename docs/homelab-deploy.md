@@ -1209,6 +1209,53 @@ Do this after the grocery file exists and after the ingest image that contains m
 
 ---
 
+## 14. Daily checks from the NAS
+
+GitHub's own schedule for `.github/workflows/daily-checks.yml` can start many hours late. The reliable start is a TrueNAS Cron Job that asks GitHub to run that workflow. Both GitHub schedules (`20 9 * * *` and `47 13 * * *`) stay as backups.
+
+The script is `scripts/ops/dispatch-daily-checks.sh`. It does not call yum4less.com or a retailer. It only POSTs a workflow dispatch.
+
+### 14.1 Token
+
+Create a fine-grained personal access token:
+
+- Repository access: **Only select repositories**, and only **sfh1980/Yum4Less**
+- Repository permission: **Actions: Read and write**. Leave every other permission at No access.
+
+On the TrueNAS host, as root:
+
+```bash
+mkdir -p /root/.config/yum4less
+touch /root/.config/yum4less/github-dispatch-token
+chmod 600 /root/.config/yum4less/github-dispatch-token
+chown root:root /root/.config/yum4less/github-dispatch-token
+```
+
+Put the token in that file as one line, with no quotes. The file stays on the host. Do not commit it, and do not put it in the app or ingest containers.
+
+`YUM4LESS_GITHUB_DISPATCH_TOKEN_FILE` overrides the path. Unset, the script reads `/root/.config/yum4less/github-dispatch-token`.
+
+### 14.2 Script
+
+Copy `scripts/ops/dispatch-daily-checks.sh` to the host, for example `/root/bin/dispatch-daily-checks.sh`, and `chmod 755` it. The script reads the token file, POSTs `workflow_dispatch` for `daily-checks.yml` on `master` with input `reason` set to `nas`, and prints the HTTP status. It does not print the token. HTTP 204 is success. A missing file, an empty file, a failed request, or any other status exits non-zero.
+
+### 14.3 Cron Job
+
+System Settings → Advanced → Cron Jobs → Add.
+
+| Field | Value |
+|---|---|
+| Description | `Yum4Less daily checks` |
+| Command | `/root/bin/dispatch-daily-checks.sh` |
+| Run as user | `root` |
+| Schedule | **04:20** every day (minute 20, hour 4) |
+
+The host clock is America/New_York, so this is 4:20am Eastern. Leave "Yum4Less nightly backup" (04:00) and "Yum4Less ingest worker" as they are.
+
+A dispatch whose reason is `nas` skips verify, integration, e2e, the outside site check, and the morning-note report only when another run of this workflow on the same branch already completed verify successfully since 00:00 America/New_York that same calendar day. A pass from the evening before does not skip the 04:20 run. A schedule start still skips when verify succeeded within the last 20 hours. A manual dispatch with the reason left empty always runs the full checks. If GitHub's run list cannot be read, or `YUM4LESS_BUSINESS_TIME_ZONE` is missing on the skip step, the checks run.
+
+---
+
 ## Pre-go-live gaps (flag — don’t fix in this pass)
 
 Issues to resolve **before** relying on unattended cron:
@@ -1234,6 +1281,8 @@ Issues to resolve **before** relying on unattended cron:
 
 | Date | Change |
 |------|--------|
+| 2026-12-12 | §14 skip rule: a `nas` dispatch skips only after a successful verify since midnight America/New_York. Schedule starts keep the 20-hour window. |
+| 2026-12-11 | §14 daily checks: TrueNAS Cron Job at 04:20 as root runs `dispatch-daily-checks.sh`. Fine-grained token, Actions read and write, only `sfh1980/Yum4Less`, file mode 600. GitHub's two schedules stay as backups. |
 | 2026-11-19 | §13 `yum4less-osm`: weekly host Cron Job, grocery file, no database. Not on the box until the owner adds the dataset, the YAML, and the Sunday 13:30 job. |
 | 2026-09-03 | Dollar General live Flipp ingest + food-desert dinners (`031`). Same floors as other ranked banners. Sale list can show DG weekly-ad rows without ranking. Lidl stays fail-soft. |
 | 2026-08-04 | §12 Cloudflare Tunnel **live** (`yum4less.com`); TRUST_PROXY + feedback/analytics ops notes; CI/Dockerfile bake `NEXT_PUBLIC_YUM4LESS_ANALYTICS=1` for published app images; shopper UI copy trim cross-ref |
