@@ -1252,7 +1252,7 @@ System Settings → Advanced → Cron Jobs → Add.
 
 The host clock is America/New_York, so this is 4:20am Eastern. Leave "Yum4Less nightly backup" (04:00) and "Yum4Less ingest worker" as they are.
 
-A run started by the schedule, and a dispatch whose reason is `nas`, skips verify, integration, e2e, the outside site check, and the morning-note report when another run of this workflow on the same branch already completed verify successfully within the last 20 hours. The next morning is 24 hours later, so that run does the full checks. A manual dispatch with the reason left empty always runs the full checks. If GitHub's run list cannot be read, the checks run.
+A dispatch whose reason is `nas` skips verify, integration, e2e, the outside site check, and the morning-note report only when another run of this workflow on the same branch already completed verify successfully since 00:00 America/New_York that same calendar day. A pass from the evening before does not skip the 04:20 run. A schedule start still skips when verify succeeded within the last 20 hours. A manual dispatch with the reason left empty always runs the full checks. If GitHub's run list cannot be read, or `YUM4LESS_BUSINESS_TIME_ZONE` is missing on the skip step, the checks run.
 
 ---
 
@@ -1281,6 +1281,7 @@ Issues to resolve **before** relying on unattended cron:
 
 | Date | Change |
 |------|--------|
+| 2026-12-12 | §14 skip rule: a `nas` dispatch skips only after a successful verify since midnight America/New_York. Schedule starts keep the 20-hour window. |
 | 2026-12-11 | §14 daily checks: TrueNAS Cron Job at 04:20 as root runs `dispatch-daily-checks.sh`. Fine-grained token, Actions read and write, only `sfh1980/Yum4Less`, file mode 600. GitHub's two schedules stay as backups. |
 | 2026-11-19 | §13 `yum4less-osm`: weekly host Cron Job, grocery file, no database. Not on the box until the owner adds the dataset, the YAML, and the Sunday 13:30 job. |
 | 2026-09-03 | Dollar General live Flipp ingest + food-desert dinners (`031`). Same floors as other ranked banners. Sale list can show DG weekly-ad rows without ranking. Lidl stays fail-soft. |

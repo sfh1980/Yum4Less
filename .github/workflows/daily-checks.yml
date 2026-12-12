@@ -2,12 +2,12 @@ name: Daily checks
 
 # The TrueNAS host starts this workflow at 04:20 Eastern. See
 # docs/homelab-deploy.md. Both schedules below stay as backups for a missed
-# dispatch. A schedule run, or a workflow_dispatch whose reason is nas, skips
-# verify, integration, e2e, site, and the morning-note report when another run
-# of this workflow on the same branch already completed verify successfully
-# within the last 20 hours. A manual dispatch with no reason always runs the
-# full checks. If the run lookup fails, the checks run. This workflow does
-# not publish an image.
+# dispatch. A workflow_dispatch whose reason is nas skips verify, integration,
+# e2e, site, and the morning-note report when another run of this workflow on
+# the same branch already completed verify successfully since 00:00 in
+# YUM4LESS_BUSINESS_TIME_ZONE. A schedule run keeps a 20-hour window. A manual
+# dispatch with no reason always runs the full checks. If the run lookup fails,
+# the checks run. This workflow does not publish an image.
 on:
   schedule:
     - cron: "20 9 * * *"
@@ -42,7 +42,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Skip when verify already passed within 20 hours
+      - name: Skip when this start already has a successful verify
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,6 +51,7 @@ jobs:
           THIS_RUN: ${{ github.run_id }}
           THIS_BRANCH: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          YUM4LESS_BUSINESS_TIME_ZONE: America/New_York
         run: node scripts/ops/daily-checks-skip.mjs
 
   verify:
