@@ -1,12 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  applySqlOnceWithRestartRetry,
+  waitForPostgresPastFirstStart,
+} from "./postgres-ready.mjs";
 
 export const YUM4LESS_POSTGRES_CONTAINER = "yum4less-postgres";
 
 const SQL_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const DEFAULT_DATABASE_URL =
   "postgresql://postgres:postgres@localhost:5433/yum4less_dev";
+const READINESS_DATABASE = "postgres";
 
 /**
  * Homelab / ingest-container mode: talk to Postgres over TCP via host `psql`
@@ -221,24 +226,48 @@ export function psqlQueryRows(databaseName, sql) {
   });
 }
 
-export function psqlApplySqlContent(databaseName, sqlContent) {
-  assertSafeSqlIdentifier(databaseName, "database name");
+function runCaptured(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    shell: false,
+    env: options.env ?? process.env,
+    input: options.input,
+  });
+  if (result.stdout) {
+    process.stdout.write(result.stdout);
+  }
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    const error = new Error(`Command failed: ${command} ${args.join(" ")}`);
+    error.stderr = result.stderr ?? "";
+    error.stdout = result.stdout ?? "";
+    throw error;
+  }
+}
+
+function applySqlOnce(databaseName, sqlContent) {
   if (isExternalPostgresMode()) {
-    externalPsql(
-      [
-        resolveExternalConnectionUrl(databaseName),
-        "-v",
-        "ON_ERROR_STOP=1",
-      ],
+    runCaptured(
+      "psql",
+      [resolveExternalConnectionUrl(databaseName), "-v", "ON_ERROR_STOP=1"],
       {
         input: sqlContent,
-        stdio: ["pipe", "inherit", "inherit"],
+        env: {
+          ...process.env,
+          PGCONNECT_TIMEOUT: process.env.PGCONNECT_TIMEOUT?.trim() || "10",
+        },
       },
     );
     return;
   }
 
-  dockerExecFile(
+  runCaptured(
+    "docker",
     [
       "exec",
       "-i",
@@ -251,11 +280,83 @@ export function psqlApplySqlContent(databaseName, sqlContent) {
       "-v",
       "ON_ERROR_STOP=1",
     ],
-    {
-      input: sqlContent,
-      stdio: ["pipe", "inherit", "inherit"],
-    },
+    { input: sqlContent },
   );
+}
+
+export function psqlApplySqlContent(databaseName, sqlContent) {
+  assertSafeSqlIdentifier(databaseName, "database name");
+  applySqlOnceWithRestartRetry(
+    () => applySqlOnce(databaseName, sqlContent),
+    () => waitUntilPostgresAcceptsMigrations(),
+  );
+}
+
+function sleepMs(ms) {
+  if (ms <= 0) {
+    return;
+  }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function dockerPgIsReady() {
+  try {
+    execFileSync(
+      "docker",
+      [
+        "exec",
+        YUM4LESS_POSTGRES_CONTAINER,
+        "pg_isready",
+        "-U",
+        "postgres",
+        "-d",
+        READINESS_DATABASE,
+      ],
+      { stdio: "ignore", shell: false },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function dockerMainProcessIsPostgres() {
+  try {
+    const comm = execFileSync(
+      "docker",
+      ["exec", YUM4LESS_POSTGRES_CONTAINER, "cat", "/proc/1/comm"],
+      { encoding: "utf8", shell: false, stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+    return comm === "postgres" || comm.startsWith("postgres:");
+  } catch {
+    return false;
+  }
+}
+
+function maintenanceSelectOne() {
+  try {
+    return psqlQueryScalar(READINESS_DATABASE, "select 1;") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Blocks until pg_isready succeeds and two `select 1` checks a second apart
+ * both succeed. On the Docker container, the main process must already be
+ * Postgres, so this does not return during the entrypoint's temporary server.
+ */
+export function waitUntilPostgresAcceptsMigrations() {
+  const external = isExternalPostgresMode();
+  console.log(
+    "Waiting for Postgres to finish its first-start restart before applying migrations...",
+  );
+  waitForPostgresPastFirstStart({
+    pgIsReady: () => (external ? maintenanceSelectOne() : dockerPgIsReady()),
+    selectOne: maintenanceSelectOne,
+    pastFirstStart: () => (external ? true : dockerMainProcessIsPostgres()),
+    sleep: sleepMs,
+  });
 }
 
 export function psqlAdminCommand(sql) {

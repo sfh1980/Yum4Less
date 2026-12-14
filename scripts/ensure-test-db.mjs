@@ -10,20 +10,17 @@ import {
   createDatabase,
   dockerAvailable,
   dropDatabaseIfExists,
-  externalPostgresReady,
   isExternalPostgresMode,
   psqlApplySqlContent,
   psqlQueryScalar,
   runNpmScript,
   spawnNodeScript,
   tableExists,
-  YUM4LESS_POSTGRES_CONTAINER,
+  waitUntilPostgresAcceptsMigrations,
 } from "./lib/spawn-safe.mjs";
 
 const DEFAULT_DATABASE_URL =
   "postgresql://postgres:postgres@localhost:5433/yum4less_dev";
-const MAX_HEALTH_ATTEMPTS = 30;
-const HEALTH_POLL_MS = 2000;
 let activeDatabaseName = "yum4less_dev";
 
 function resolveTargetDatabaseName(databaseUrl = process.env.DATABASE_URL) {
@@ -35,10 +32,6 @@ function resolveTargetDatabaseName(databaseUrl = process.env.DATABASE_URL) {
   } catch {
     return "yum4less_dev";
   }
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function isCiEnvironment() {
@@ -54,38 +47,8 @@ function canResetDatabaseAutomatically() {
   );
 }
 
-async function waitForHealthyContainer() {
-  for (let attempt = 1; attempt <= MAX_HEALTH_ATTEMPTS; attempt += 1) {
-    const status = containerHealthStatus();
-    if (status === "healthy") {
-      return;
-    }
-
-    if (attempt === MAX_HEALTH_ATTEMPTS) {
-      throw new Error(
-        `Timed out waiting for ${YUM4LESS_POSTGRES_CONTAINER} to become healthy (last status: ${status}).`,
-      );
-    }
-
-    await sleep(HEALTH_POLL_MS);
-  }
-}
-
-async function waitForExternalPostgres() {
-  for (let attempt = 1; attempt <= MAX_HEALTH_ATTEMPTS; attempt += 1) {
-    if (externalPostgresReady(activeDatabaseName)) {
-      return;
-    }
-
-    if (attempt === MAX_HEALTH_ATTEMPTS) {
-      throw new Error(
-        `Timed out waiting for external Postgres at DATABASE_URL (last target DB: ${activeDatabaseName}). ` +
-          "Confirm the ingest container shares a Docker network with the db service and DATABASE_URL uses host `db` (not localhost).",
-      );
-    }
-
-    await sleep(HEALTH_POLL_MS);
-  }
+function waitForPostgresBeforeMigrations() {
+  waitUntilPostgresAcceptsMigrations();
 }
 
 function databaseExists(databaseName) {
@@ -238,7 +201,7 @@ async function resetTargetDatabase() {
   if (activeDatabaseName === "yum4less_dev") {
     console.log("Resetting Yum4Less test database volume...");
     runNpmScript("db:reset");
-    await waitForHealthyContainer();
+    waitForPostgresBeforeMigrations();
     return;
   }
 
@@ -279,15 +242,15 @@ export async function ensureTestDatabase() {
     console.log(
       `External Postgres mode — connecting over TCP (DB ${activeDatabaseName}; no Docker socket).`,
     );
-    await waitForExternalPostgres();
   } else {
     const health = containerHealthStatus();
     if (health !== "healthy") {
       console.log(`Starting Yum4Less Postgres container (previous status: ${health})...`);
       runNpmScript("db:up");
-      await waitForHealthyContainer();
     }
   }
+
+  waitForPostgresBeforeMigrations();
 
   ensureTargetDatabaseExists();
 

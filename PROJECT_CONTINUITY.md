@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-14, CI waits out the Postgres first start)
+
+**This slice (branch `fix/ci-postgres-first-start`, not on yum4less.com):** CI e2e on master `29c51d0` (run 49371493139) applied `002_seed.sql` while the official Postgres image was still on its temporary first-start server, then that server shut down. Before migrations, setup now waits until `pg_isready` succeeds and two `select 1` checks a second apart both succeed. On the Docker container the main process must already be Postgres, so the wait does not return during that temporary server. A migration file that hits "shutting down" or "starting up" is applied once more after the same wait. Migration files were not changed. `npm test` **1694/1694**. Integration **85/85**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. The local runs used an already-started Postgres, so they did not repeat an empty-volume first start. A pass is not more dinners.
+
 ## Resume (as of 2026-12-12, NAS skip is midnight Eastern)
 
 **This slice (branch `fix/ci-daily-checks-from-nas`, pull request 60, not on yum4less.com):** A dispatch whose reason is `nas` skips verify, integration, e2e, the outside site check, and the morning-note report only when another run on the same branch already completed verify successfully since 00:00 America/New_York. A pass at 22:00 the evening before does not skip the 04:20 run. A schedule start still skips when verify succeeded within the last 20 hours. A manual dispatch with no reason still runs the full checks. The skip step sets `YUM4LESS_BUSINESS_TIME_ZONE=America/New_York`. A missing zone runs the full checks. `npm test` **1686/1686**. The skip and dispatch tests are **19/19**. Integration, typecheck, lint, build, and e2e were not re-run. A pass is not more dinners.
@@ -436,6 +440,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-14 — CI waits out the Postgres first-start restart
+
+**Theme:** Master e2e run 49371493139 failed while applying `db/init/002_seed.sql`. The official image had restarted after initdb, and `psql` reported that the database system was shutting down.
+
+**Shipped:** `ensure-test-db` and `db:migrate` wait until `pg_isready` succeeds and two `select 1` checks a second apart both succeed before applying migrations. On the Docker container the main process must be Postgres, which is true only after the entrypoint has finished its temporary server. A file that hits "shutting down" or "starting up" is applied once more after that wait. The timeout is 5 minutes and names the last check. Migration files were not changed.
+
+**Limits:** Branch `fix/ci-postgres-first-start`. Not on yum4less.com. Local integration and e2e used the already-running Postgres, so they did not repeat an empty data directory. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1694/1694** (286 files). `npm run test:integration` **85/85**. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run build` exit 0. `/` is `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped, exit 0.
 
 ### 2026-12-12 — A NAS start skips only after midnight Eastern
 
@@ -3872,6 +3886,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-14 | **CI does not apply migrations until Postgres has finished its first-start restart.** `pg_isready` plus two `select 1` checks a second apart, and on Docker the main process is Postgres. A file that hits shutting down or starting up is applied once more. Migration SQL is unchanged. | **Active** |
 | 2026-12-12 | **A nas dispatch skips only since midnight Eastern.** Verify must have succeeded on the same branch since 00:00 `YUM4LESS_BUSINESS_TIME_ZONE` (`America/New_York` on the skip step). A 22:00 pass does not skip the next 04:20 run. Schedule starts keep the 20-hour window. A manual dispatch with no reason still runs. A missing zone runs the full checks. | **Active** (narrows the skip window in the 2026-12-11 NAS row) |
 | 2026-12-11 | **Daily checks start from the NAS at 04:20 Eastern.** The host Cron Job runs as root and dispatches `daily-checks.yml` on `master` with reason `nas`. The token is fine-grained, only `sfh1980/Yum4Less`, Actions read and write, in a root-only file mode 600. GitHub's `20 9 * * *` and `47 13 * * *` stay as backups. Skip windows are the 2026-12-12 row. A manual dispatch with no reason runs the full checks. An API failure runs the full checks. `GITHUB_TOKEN` stays read-only. Runners stay `ubuntu-24.04`. | **Active** (supersedes the same-UTC-day backup skip in the 2026-12-02 daily-checks row) |
 | 2026-12-11 | **Workflow actions are pinned to a Node 24 commit SHA.** The same line carries `# vX.Y.Z`. Dependabot's github-actions updates move the SHA and that comment together. | **Active** |
@@ -4087,6 +4102,12 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (Postgres first-start wait) | 2026-12-14 | **1694/1694** pass (286 files). 8 new ready-wait tests. |
+| `npm run typecheck` (same slice) | 2026-12-14 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-14 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-14 | **85/85** pass (27 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-14 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run test:e2e:ci` (same slice) | 2026-12-14 | **39 passed**, 2 skipped, exit 0. Local Postgres was already running, so this was not an empty-volume first start. |
 | `npm test` (NAS skip is midnight Eastern) | 2026-12-12 | **1686/1686** pass (285 files). |
 | Skip and dispatch tests (same slice) | 2026-12-12 | **19/19** pass. |
 | `npm test` (daily checks from the NAS) | 2026-12-11 | **1681/1681** pass (285 files). 14 new skip and dispatch tests. |
