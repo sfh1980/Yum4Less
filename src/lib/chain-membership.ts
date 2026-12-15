@@ -42,7 +42,7 @@ export const KNOWN_DINNER_ADAPTER_CHAIN_IDS = [
 export type KnownDinnerAdapterChainId =
   (typeof KNOWN_DINNER_ADAPTER_CHAIN_IDS)[number];
 
-/** Seeded `shopper_ranked` set after Walmart was parked (`048`). */
+/** Seeded `shopper_ranked` set after Walmart (`048`) and Target (`052`) were parked. */
 export const FIXTURE_SHOPPER_RANKED_CHAIN_IDS = [
   "kroger",
   "aldi",
@@ -51,7 +51,6 @@ export const FIXTURE_SHOPPER_RANKED_CHAIN_IDS = [
   "dollar-general",
   "whole-foods",
   "lidl",
-  "target",
 ] as const;
 
 /** Empty roster — no chain is attempted for dinners (fail closed). */
@@ -69,9 +68,7 @@ export const FIXTURE_CHAIN_MEMBERSHIP: ChainMembershipSnapshot = {
   shopperRankedChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   settingsSelectableChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
   weeklyAdEligibleChainIds: [...KNOWN_DINNER_ADAPTER_CHAIN_IDS],
-  priceGraduatedChainIds: FIXTURE_SHOPPER_RANKED_CHAIN_IDS.filter(
-    (chainId) => chainId !== "target",
-  ),
+  priceGraduatedChainIds: [...FIXTURE_SHOPPER_RANKED_CHAIN_IDS],
 };
 
 export function membershipFromRegistryRows(

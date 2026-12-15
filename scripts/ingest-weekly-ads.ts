@@ -2,7 +2,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readBusinessTimeZone } from "@/lib/business-time-zone";
-import { weeklyAdTouchingZipFailureMessage } from "@/lib/geo/active-zip-clusters";
+import {
+  flyerZipClusterMemberSet,
+  weeklyAdTouchingZipFailureMessage,
+} from "@/lib/geo/active-zip-clusters";
 import { getDbPool } from "@/lib/db";
 import { queryRankedPriceFreshness } from "@/lib/ingest/ingest-freshness-heartbeat";
 import { priceSourceFreshnessKind } from "@/lib/owner/morning-chain-prices";
@@ -28,10 +31,19 @@ import {
 import { loadEnvLocal } from "@/lib/load-env-local";
 import { enforceFixtureIngestDatabasePolicy } from "@/lib/fixture-ingest-policy";
 import {
-  isWeeklyAdFailLoudChain,
   shouldFailWeeklyAdIngestExit,
+  weeklyAdOutcomeFailsNight,
 } from "@/lib/ingest/ingest-script-exit-policy";
-import { chainsPricedTonight, recordPricedNights } from "@/lib/chain-price-graduation";
+import {
+  chainsPricedTonight,
+  recordPricedGroupNights,
+  recordPricedNights,
+} from "@/lib/chain-price-graduation";
+import { formatWeeklyAdGroupDetailLine } from "@/lib/weekly-ad-ingestion/weekly-ad-group-plan";
+import {
+  loadWeeklyAdGroupPlan,
+  saveWeeklyAdGroupRuns,
+} from "@/lib/weekly-ad-ingestion/weekly-ad-group-repository";
 import { groceryMergeChainsFromRegistry } from "@/lib/grocery-file-same-chain-merge";
 import { loadChainMembership } from "@/lib/chain-membership-repository";
 import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
@@ -227,15 +239,77 @@ async function main() {
       admittedById,
       touchJobTable: !singleChain,
     });
-    const { results, syncSummaries } = await runWeeklyAdIngestionForStores({
+    const pricedZipCodes = flyerZipClusterMemberSet({
+      flyerZipCode,
+      activeZipCodes: zipCodes,
+      touchingByActiveZip: flyerCluster.touchingByActiveZip,
+    });
+    const runIds = new Set(runStores.map((store) => store.id));
+    const groupPlan = await loadWeeklyAdGroupPlan({
+      anchorZip: flyerZipCode,
+      pricedZipCodes,
+      shopperRankedChainIds: membership.shopperRankedChainIds,
+      stores: [...admittedById.values()]
+        .filter((store) => runIds.has(store.id))
+        .map((store) => ({
+          id: store.id,
+          name: store.name,
+          chain: store.chain,
+          admittingZipCodes: [...store.admittingZipCodes],
+        })),
+    });
+    const { results, syncSummaries, groupReports } = await runWeeklyAdIngestionForStores({
       nearbyStores: runStores,
       zipCode: flyerZipCode,
       persistToDatabase: true,
       flyerCluster,
       purgeSourceName,
+      groupPlan,
     });
     allResults.push(...results);
     allSyncSummaries.push(...syncSummaries);
+    if (groupReports && groupReports.length > 0) {
+      const byChain = new Map<string, typeof groupReports>();
+      for (const report of groupReports) {
+        const list = byChain.get(report.chain) ?? [];
+        list.push(report);
+        byChain.set(report.chain, list);
+      }
+      for (const [chain, reports] of byChain) {
+        console.log(
+          formatWeeklyAdGroupDetailLine(
+            chain,
+            reports.map((report) => ({
+              groupKey: report.groupKey,
+              anchorLabel: report.anchorLabel || "none",
+              storeIds: Array.from({ length: report.storeCount }, () => "store"),
+              action: report.action,
+              reason: report.reason,
+            })),
+            new Map(reports.map((report) => [report.groupKey, report.rows])),
+          ),
+        );
+      }
+      await saveWeeklyAdGroupRuns(groupReports);
+      const pricedGroups = groupReports.filter(
+        (report) =>
+          report.status === "ok" &&
+          report.pricedStoreCount > 0 &&
+          (report.action === "fetch" || report.action === "copy"),
+      );
+      await recordPricedGroupNights(
+        pricedGroups.map((report) => ({
+          chain: report.chain,
+          groupKey: report.hashGroupKey,
+        })),
+      ).catch((error) => {
+        console.warn(
+          error instanceof Error
+            ? `Ad-group graduation was not saved: ${error.message}`
+            : "Ad-group graduation was not saved.",
+        );
+      });
+    }
   }
 
   for (const result of allResults) {
@@ -276,14 +350,30 @@ async function main() {
 
   const chainErrors = allResults.filter((result) => result.status === "error");
   const unrankedChainErrors = chainErrors.filter(
-    (result) => !isWeeklyAdFailLoudChain(result.chain, membership),
+    (result) =>
+      !weeklyAdOutcomeFailsNight({
+        chain: result.chain,
+        failLoud: result.failLoud,
+        membership,
+      }),
   );
   const unrankedPersistFailures = allSyncSummaries.filter(
     (summary) =>
-      summary.failedCount > 0 && !isWeeklyAdFailLoudChain(summary.chain, membership),
+      summary.failedCount > 0 &&
+      !weeklyAdOutcomeFailsNight({
+        chain: summary.chain,
+        failLoud: summary.failLoud,
+        membership,
+      }),
   );
   const rankedPersistFailures = allSyncSummaries
-    .filter((summary) => isWeeklyAdFailLoudChain(summary.chain, membership))
+    .filter((summary) =>
+      weeklyAdOutcomeFailsNight({
+        chain: summary.chain,
+        failLoud: summary.failLoud,
+        membership,
+      }),
+    )
     .reduce((total, summary) => total + summary.failedCount, 0);
 
   if (unrankedChainErrors.length > 0 || unrankedPersistFailures.length > 0) {
@@ -314,7 +404,15 @@ async function main() {
       console.error(
         `\nWeekly-ad ingest finished with ${rankedPersistFailures} ranked persist failure(s). See structured error logs above.`,
       );
-    } else if (chainErrors.some((result) => isWeeklyAdFailLoudChain(result.chain, membership))) {
+    } else if (
+      chainErrors.some((result) =>
+        weeklyAdOutcomeFailsNight({
+          chain: result.chain,
+          failLoud: result.failLoud,
+          membership,
+        }),
+      )
+    ) {
       console.error(
         `\nWeekly-ad ingest finished with ranked chain failure(s). See structured error logs above.`,
       );

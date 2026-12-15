@@ -51,6 +51,9 @@ import {
   readWeeklyAdFlyerHash,
   recordWeeklyAdPriceMissReason,
 } from "@/lib/weekly-ad-ingestion/weekly-ad-flyer-hash";
+import { executeWeeklyAdGroupPlan } from "@/lib/weekly-ad-ingestion/weekly-ad-group-execute";
+import type { WeeklyAdGroupReport } from "@/lib/weekly-ad-ingestion/weekly-ad-group-execute";
+import type { PlannedAdGroup } from "@/lib/weekly-ad-ingestion/weekly-ad-group-plan";
 import {
   getWeeklyAdIngestionStatusSummaries,
   syncWeeklyAdOffersToPriceObservations,
@@ -110,9 +113,15 @@ export async function runWeeklyAdIngestionForStores(input: {
   flyerCluster?: WeeklyAdIngestFlyerCluster;
   /** When set, the opening purge deletes only this source_name. */
   purgeSourceName?: string;
+  /**
+   * When set, each item is one ad group. Fetch items call the chain once.
+   * Copy items reuse that chain's anchor fetch. Skip items are not priced.
+   */
+  groupPlan?: readonly PlannedAdGroup[];
 }): Promise<{
   results: WeeklyAdIngestionResult[];
   syncSummaries: WeeklyAdOfferSyncSummary[];
+  groupReports?: WeeklyAdGroupReport[];
 }> {
   const catalog = await loadWeeklyAdMatchCatalog();
   const trackedIngredientIds = isFixtureIngestMode()
@@ -133,11 +142,102 @@ export async function runWeeklyAdIngestionForStores(input: {
     );
   }
 
-  const nearbyStores = storesPricedFromFlyerCluster(input.nearbyStores, input.flyerCluster, zipCode);
-  if (input.flyerCluster && nearbyStores.length !== input.nearbyStores.length) {
+  const nearbyStores = input.groupPlan
+    ? [...input.nearbyStores]
+    : storesPricedFromFlyerCluster(input.nearbyStores, input.flyerCluster, zipCode);
+  if (!input.groupPlan && input.flyerCluster && nearbyStores.length !== input.nearbyStores.length) {
     console.info(
       `[weekly-ad] flyer ZIP ${zipCode} cluster keeps ${nearbyStores.length} store(s); skipped ${input.nearbyStores.length - nearbyStores.length} outside the cluster.`,
     );
+  }
+
+  if (input.groupPlan) {
+    const storesById = new Map(nearbyStores.map((store) => [store.id, store]));
+    const planned = await executeWeeklyAdGroupPlan({
+      plan: input.groupPlan,
+      stores: nearbyStores,
+      ingest: async (item, store) => {
+        if (!isWeeklyAdChain(item.chain)) {
+          throw new Error(`No weekly-ad client for ${item.chain}.`);
+        }
+        const client = getWeeklyAdIngestionClient(item.chain);
+        if (!client) {
+          throw new Error(`No weekly-ad client for ${item.chain}.`);
+        }
+        const named = storesById.get(store.id) ?? store;
+        const result = await client.ingestWeeklyAd({
+          chain: item.chain,
+          storeId: named.id,
+          storeName: named.name,
+          zipCode: requireWeeklyAdZipCode(item.zipCode),
+          trackedIngredientIds,
+          ...catalogFields,
+        });
+        result.offers = await expandUnmatchedWeeklyAdOffers({
+          chain: item.chain,
+          offers: result.offers,
+          catalog,
+          persist: Boolean(input.persistToDatabase),
+        });
+        attachFlippFailureDetail(item.chain, result);
+        result.failLoud = item.failLoud;
+        return result;
+      },
+      syncStores: async (item, result) => {
+        if (!isWeeklyAdChain(item.chain)) {
+          return [];
+        }
+        if (input.persistToDatabase && result.status === "error") {
+          await recordWeeklyAdPriceMissReason({
+            chain: item.chain,
+            reason: "fetch-failed",
+            groupKey: item.hashGroupKey,
+          });
+        }
+        const targets = item.storeIds
+          .map((id) => storesById.get(id))
+          .filter((store): store is (typeof nearbyStores)[number] => Boolean(store));
+        const summaries =
+          !input.persistToDatabase || result.offers.length === 0 || targets.length === 0
+            ? []
+            : await syncWeeklyAdResultAcrossStores({
+                chain: item.chain,
+                result,
+                stores: targets,
+                flyerGroupKey: item.hashGroupKey,
+              });
+        if (input.persistToDatabase && result.thinPage) {
+          await recordWeeklyAdPriceMissReason({
+            chain: item.chain,
+            reason: "thin-page",
+            groupKey: item.hashGroupKey,
+          });
+        }
+        await recordNoFlyerMiss(result, Boolean(input.persistToDatabase), item.hashGroupKey);
+        return summaries;
+      },
+    });
+    results.push(...planned.results);
+    syncSummaries.push(...planned.syncSummaries);
+    for (const result of planned.results) {
+      const summaries = planned.syncSummaries.filter((summary) => summary.chain === result.chain);
+      await rememberWeeklyAdChainRun({
+        result,
+        summaries,
+        startedMs: Date.now(),
+      });
+    }
+    await finishWeeklyAdIngest({
+      persist: Boolean(input.persistToDatabase),
+      zipCode,
+      stores: nearbyStores,
+      trackedIngredientIds,
+    });
+    return {
+      results,
+      syncSummaries,
+      groupReports: planned.groupReports,
+    };
   }
 
   const krogerStores = nearbyStores.filter((store) => store.chain === "kroger");
@@ -263,25 +363,40 @@ export async function runWeeklyAdIngestionForStores(input: {
     }
   }
 
-  if (input.persistToDatabase && !isFixtureIngestMode()) {
-    await tryDiscoveredChainFlyers({
-      zipCode,
-      stores: nearbyStores,
-      trackedIngredientIds,
-    });
-    try {
-      const heal = await rejectPendingReviewsMatchingJunk();
-      if (heal.rejected > 0) {
-        console.info(
-          `[weekly-ad] rejected ${heal.rejected} pending junk review(s) of ${heal.scanned} scanned`,
-        );
-      }
-    } catch (error) {
-      logServerError("weekly-ad-ingest.reject-pending-junk", error);
-    }
-  }
+  await finishWeeklyAdIngest({
+    persist: Boolean(input.persistToDatabase),
+    zipCode,
+    stores: nearbyStores,
+    trackedIngredientIds,
+  });
 
   return { results, syncSummaries };
+}
+
+async function finishWeeklyAdIngest(input: {
+  persist: boolean;
+  zipCode: string;
+  stores: readonly { id: string; name: string }[];
+  trackedIngredientIds: string[];
+}): Promise<void> {
+  if (!input.persist || isFixtureIngestMode()) {
+    return;
+  }
+  await tryDiscoveredChainFlyers({
+    zipCode: input.zipCode,
+    stores: input.stores,
+    trackedIngredientIds: input.trackedIngredientIds,
+  });
+  try {
+    const heal = await rejectPendingReviewsMatchingJunk();
+    if (heal.rejected > 0) {
+      console.info(
+        `[weekly-ad] rejected ${heal.rejected} pending junk review(s) of ${heal.scanned} scanned`,
+      );
+    }
+  } catch (error) {
+    logServerError("weekly-ad-ingest.reject-pending-junk", error);
+  }
 }
 
 export async function getWeeklyAdIngestionMarketSummaries(input: {
@@ -319,6 +434,7 @@ async function rememberWeeklyAdChainRun(input: {
 async function recordNoFlyerMiss(
   result: WeeklyAdIngestionResult,
   persist: boolean,
+  groupKey?: string,
 ): Promise<void> {
   if (!persist || result.noFlyer !== true) {
     return;
@@ -326,6 +442,7 @@ async function recordNoFlyerMiss(
   await recordWeeklyAdPriceMissReason({
     chain: result.chain,
     reason: "flyer-not-published",
+    groupKey,
   });
 }
 
@@ -405,8 +522,11 @@ async function syncWeeklyAdResultAcrossStores(input: {
   chain: WeeklyAdChain;
   result: WeeklyAdIngestionResult;
   stores: Array<{ id: string }>;
+  flyerGroupKey?: string;
 }): Promise<WeeklyAdOfferSyncSummary[]> {
-  const previousFlyerHash = await readWeeklyAdFlyerHash(input.chain);
+  const previousFlyerHash = input.flyerGroupKey
+    ? await readWeeklyAdFlyerHash(input.chain, input.flyerGroupKey)
+    : await readWeeklyAdFlyerHash(input.chain);
   const summaries: WeeklyAdOfferSyncSummary[] = [];
   for (const targetStore of input.stores) {
     summaries.push(
@@ -419,6 +539,7 @@ async function syncWeeklyAdResultAcrossStores(input: {
           })),
         },
         previousFlyerHash,
+        ...(input.flyerGroupKey ? { flyerGroupKey: input.flyerGroupKey } : {}),
       }),
     );
   }

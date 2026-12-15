@@ -356,6 +356,72 @@ describe("weekly ad ingestion service", () => {
     syncSpy.mockRestore();
   });
 
+  it("writes an approved group's store that sits outside the flyer cluster", async () => {
+    const purgeSpy = vi
+      .spyOn(priceObservationWrites, "purgeStaleRankedPriceObservations")
+      .mockResolvedValue(0);
+    const syncSpy = vi
+      .spyOn(weeklyAdOfferSync, "syncWeeklyAdOffersToPriceObservations")
+      .mockResolvedValue({
+        chain: "aldi",
+        storeId: "aldi-28269",
+        syncedCount: 1,
+        skippedCount: 0,
+        failedCount: 0,
+        retrievalMode: "cached",
+        message: "synced",
+      });
+    const flyerCluster: WeeklyAdIngestFlyerCluster = {
+      activeZipCodes: ["23005", "28269"],
+      touchingByActiveZip: new Map([
+        ["23005", []],
+        ["28269", []],
+      ]),
+      admittingZipCodesByStoreId: new Map([
+        ["aldi-23005", ["23005"]],
+        ["aldi-28269", ["28269"]],
+      ]),
+    };
+
+    await runWeeklyAdIngestionForStores({
+      nearbyStores: [
+        { id: "aldi-23005", name: "Aldi anchor", chain: "aldi" },
+        { id: "aldi-28269", name: "Aldi Charlotte", chain: "aldi" },
+      ],
+      zipCode: "23005",
+      persistToDatabase: true,
+      flyerCluster,
+      groupPlan: [
+        {
+          chain: "aldi",
+          groupKey: "content:charlotte",
+          hashGroupKey: "content:charlotte",
+          anchorLabel: "28269",
+          zipCode: "28269",
+          anchorStoreId: "aldi-28269",
+          anchorStoreName: "Aldi Charlotte",
+          storeIds: ["aldi-28269"],
+          action: "fetch",
+          reason: null,
+          newGroup: true,
+          graduated: false,
+          failLoud: false,
+          outsideState: "NC",
+          kind: "content",
+        },
+      ],
+    });
+
+    const syncedStoreIds = syncSpy.mock.calls.map(
+      (call) => call[0]?.result.offers[0]?.storeId,
+    );
+    expect(syncedStoreIds).toContain("aldi-28269");
+    expect(syncedStoreIds).not.toContain("aldi-23005");
+
+    purgeSpy.mockRestore();
+    syncSpy.mockRestore();
+  });
+
   it("parses Food Lion fixture offers for tracked ingredients", async () => {
     const { createFoodLionWeeklyAdIngestionClient } = await import(
       "@/lib/weekly-ad-ingestion/food-lion-weekly-ad-ingestion"

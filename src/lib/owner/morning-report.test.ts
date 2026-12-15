@@ -683,6 +683,48 @@ describe("morning report", () => {
     expect(note.needsAttention).toBe(false);
   });
 
+  it("names a parked store-locator chain when the same-ad check resolves stores again", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      chainPrices: [
+        priceChain({ displayName: "Aldi", freshFlyerCount: 4 }),
+        priceChain({
+          displayName: "Target",
+          chainId: "target",
+          shopperRanked: false,
+          freshOfficialCount: 0,
+          freshFlyerCount: 0,
+          storeLocatorResolved: true,
+        }),
+      ],
+    });
+
+    expect(note.body).toContain(
+      "Target resolves stores again — consider turning it back on.",
+    );
+    expect(note.body).not.toContain("Parked (map only)");
+    expect(note.needsAttention).toBe(false);
+  });
+
+  it("prints last night's ad-group lines without asking for attention", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      chainPrices: [priceChain({ displayName: "Aldi", freshFlyerCount: 4 })],
+      adGroupLines: [
+        "Aldi: 2 ad groups, 11 of 11 stores priced",
+        "Food Lion: 1 group priced, 1 group waiting for approval (NC)",
+      ],
+    });
+
+    expect(note.body).toContain("Aldi: 2 ad groups, 11 of 11 stores priced");
+    expect(note.body).toContain(
+      "Food Lion: 1 group priced, 1 group waiting for approval (NC)",
+    );
+    expect(note.needsAttention).toBe(false);
+  });
+
   it("stays quiet when Kroger's official rows are fresh and the flyer is not", () => {
     const note = composeMorningReport({
       ...quiet,

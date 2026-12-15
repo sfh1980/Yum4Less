@@ -33,9 +33,24 @@ export function isWeeklyAdFailLoudChain(
   return membership.priceGraduatedChainIds.includes(chain);
 }
 
+/**
+ * A group that has not graduated passes failLoud false.
+ * Omitted failLoud keeps the chain-level rule.
+ */
+export function weeklyAdOutcomeFailsNight(input: {
+  chain?: string;
+  failLoud?: boolean;
+  membership?: ChainMembershipSnapshot;
+}): boolean {
+  if (input.failLoud === false) {
+    return false;
+  }
+  return isWeeklyAdFailLoudChain(input.chain, input.membership);
+}
+
 export function shouldFailWeeklyAdIngestExit(input: {
-  results: ReadonlyArray<{ status: string; chain?: string }>;
-  syncSummaries: ReadonlyArray<{ failedCount: number; chain?: string }>;
+  results: ReadonlyArray<{ status: string; chain?: string; failLoud?: boolean }>;
+  syncSummaries: ReadonlyArray<{ failedCount: number; chain?: string; failLoud?: boolean }>;
   membership?: ChainMembershipSnapshot;
 }): boolean {
   const membership = input.membership ?? FIXTURE_CHAIN_MEMBERSHIP;
@@ -43,7 +58,11 @@ export function shouldFailWeeklyAdIngestExit(input: {
     input.syncSummaries.some(
       (summary) =>
         summary.failedCount > 0 &&
-        isWeeklyAdFailLoudChain(summary.chain, membership),
+        weeklyAdOutcomeFailsNight({
+          chain: summary.chain,
+          failLoud: summary.failLoud,
+          membership,
+        }),
     )
   ) {
     return true;
@@ -51,6 +70,11 @@ export function shouldFailWeeklyAdIngestExit(input: {
 
   return input.results.some(
     (result) =>
-      result.status === "error" && isWeeklyAdFailLoudChain(result.chain, membership),
+      result.status === "error" &&
+      weeklyAdOutcomeFailsNight({
+        chain: result.chain,
+        failLoud: result.failLoud,
+        membership,
+      }),
   );
 }

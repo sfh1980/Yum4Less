@@ -77,6 +77,11 @@ export type WeeklyAdIngestionResult = {
    * The turn is not an error. The night does not fail because of it.
    */
   noFlyer?: boolean;
+  /**
+   * False when this group's error must not fail the night.
+   * Omitted means the chain-level rule still decides.
+   */
+  failLoud?: boolean;
   message: string;
   fetchedAt: string;
   termsNote: string;
@@ -108,6 +113,8 @@ export type WeeklyAdOfferSyncSummary = {
   failedCount: number;
   retrievalMode: WeeklyAdIngestionResult["retrievalMode"];
   message: string;
+  /** False when this group's persist failure must not fail the night. */
+  failLoud?: boolean;
 };
 
 /**

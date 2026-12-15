@@ -405,6 +405,7 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
                 <th>Adapter</th>
                 <th>Fresh price rows</th>
                 <th>Same ad as anchor</th>
+                <th>Ad group</th>
                 <th>Gap</th>
               </tr>
             </thead>
@@ -417,6 +418,7 @@ export function OwnerMarketsPanel({ adminKey }: OwnerMarketsPanelProps) {
                   <td>{chain.adapter}</td>
                   <td>{chain.freshPriceRows}</td>
                   <td>{chain.sameAdAsAnchor}</td>
+                  <td>{chain.adGroup ?? ""}</td>
                   <td>{chain.gap ?? ""}</td>
                 </tr>
               ))}

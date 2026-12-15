@@ -325,10 +325,15 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
         if (!labels) {
           continue;
         }
+        const groups = saved.groupsByZip.get(area.zipCode);
         for (const chain of area.chains) {
           const label = labels.get(chain.chainId);
           if (label) {
             chain.sameAdAsAnchor = label;
+          }
+          const group = groups?.get(chain.chainId);
+          if (group) {
+            chain.adGroup = group;
           }
         }
       }

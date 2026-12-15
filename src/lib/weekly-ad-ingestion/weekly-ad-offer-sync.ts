@@ -30,6 +30,8 @@ export async function syncWeeklyAdOffersToPriceObservations(input: {
    * Omit it only for a single-store caller, which reads the table itself.
    */
   previousFlyerHash?: string | null;
+  /** Flyer-hash group. Omit it to use the anchor group (rows from before group keys). */
+  flyerGroupKey?: string;
 }): Promise<WeeklyAdOfferSyncSummary> {
   const baseSummary: WeeklyAdOfferSyncSummary = {
     chain: input.result.chain,
@@ -60,7 +62,7 @@ export async function syncWeeklyAdOffersToPriceObservations(input: {
   const previousHash =
     input.previousFlyerHash !== undefined
       ? input.previousFlyerHash
-      : await readWeeklyAdFlyerHash(input.result.chain);
+      : await readWeeklyAdFlyerHash(input.result.chain, input.flyerGroupKey);
   const sourceName = getWeeklyAdSourceName(input.result.chain);
   const sourceRecordIdFor = (offer: WeeklyAdOffer) =>
     `${offer.storeId}:${offer.ingredientId}:${offer.productName}`;
@@ -167,6 +169,7 @@ export async function syncWeeklyAdOffersToPriceObservations(input: {
     contentHash,
     offerCount: syncedCount,
     rawCardCount: input.result.rawCardCount,
+    groupKey: input.flyerGroupKey,
   });
 
   const writtenStoreId = offersToWrite.find((offer) => offer.storeId)?.storeId ?? storeId;

@@ -17,6 +17,9 @@ export function weeklyAdFlyerContentHash(
   return createHash("sha256").update(canonical).digest("hex");
 }
 
+/** Hash row for the flyer ZIP's group. Migration 053 assigns existing rows here. */
+export const ANCHOR_FLYER_HASH_GROUP = "anchor";
+
 function flyerHashDbEnabled(): boolean {
   if (!process.env.DATABASE_URL) {
     return false;
@@ -29,14 +32,15 @@ function flyerHashDbEnabled(): boolean {
 
 export async function readWeeklyAdFlyerHash(
   chain: string,
+  groupKey: string = ANCHOR_FLYER_HASH_GROUP,
 ): Promise<string | null> {
   if (!flyerHashDbEnabled()) {
     return null;
   }
   try {
     const result = await getDbPool().query<{ content_hash: string }>(
-      `select content_hash from weekly_ad_flyer_hashes where chain = $1`,
-      [chain],
+      `select content_hash from weekly_ad_flyer_hashes where chain = $1 and group_key = $2`,
+      [chain, groupKey || ANCHOR_FLYER_HASH_GROUP],
     );
     return result.rows[0]?.content_hash ?? null;
   } catch {
@@ -46,14 +50,15 @@ export async function readWeeklyAdFlyerHash(
 
 export async function readWeeklyAdFlyerRawCardCount(
   chain: string,
+  groupKey: string = ANCHOR_FLYER_HASH_GROUP,
 ): Promise<number | null> {
   if (!flyerHashDbEnabled()) {
     return null;
   }
   try {
     const result = await getDbPool().query<{ raw_card_count: number | string | null }>(
-      `select raw_card_count from weekly_ad_flyer_hashes where chain = $1`,
-      [chain],
+      `select raw_card_count from weekly_ad_flyer_hashes where chain = $1 and group_key = $2`,
+      [chain, groupKey || ANCHOR_FLYER_HASH_GROUP],
     );
     const raw = result.rows[0]?.raw_card_count;
     if (raw === undefined || raw === null) {
@@ -87,14 +92,15 @@ export async function readWeeklyAdThinPageChains(): Promise<Set<string>> {
 
 export async function readWeeklyAdFlyerOfferCount(
   chain: string,
+  groupKey: string = ANCHOR_FLYER_HASH_GROUP,
 ): Promise<number | null> {
   if (!flyerHashDbEnabled()) {
     return null;
   }
   try {
     const result = await getDbPool().query<{ offer_count: number | string }>(
-      `select offer_count from weekly_ad_flyer_hashes where chain = $1`,
-      [chain],
+      `select offer_count from weekly_ad_flyer_hashes where chain = $1 and group_key = $2`,
+      [chain, groupKey || ANCHOR_FLYER_HASH_GROUP],
     );
     const raw = result.rows[0]?.offer_count;
     if (raw === undefined || raw === null) {
@@ -135,6 +141,7 @@ export type WeeklyAdPriceMissReason =
 export async function recordWeeklyAdPriceMissReason(input: {
   chain: string;
   reason: WeeklyAdPriceMissReason;
+  groupKey?: string;
 }): Promise<void> {
   if (!flyerHashDbEnabled()) {
     return;
@@ -143,14 +150,14 @@ export async function recordWeeklyAdPriceMissReason(input: {
     await getDbPool().query(
       `
         insert into weekly_ad_flyer_hashes (
-          chain, content_hash, offer_count, price_miss_reason, recorded_at
+          chain, group_key, content_hash, offer_count, price_miss_reason, recorded_at
         )
-        values ($1, '', 0, $2, now())
-        on conflict (chain) do update set
+        values ($1, $2, '', 0, $3, now())
+        on conflict (chain, group_key) do update set
           price_miss_reason = excluded.price_miss_reason,
           recorded_at = now()
       `,
-      [input.chain, input.reason],
+      [input.chain, input.groupKey ?? ANCHOR_FLYER_HASH_GROUP, input.reason],
     );
   } catch (error) {
     logServerError("weekly-ad-flyer-hash.price-miss", error);
@@ -162,34 +169,36 @@ export async function rememberWeeklyAdFlyerHash(input: {
   contentHash: string;
   offerCount: number;
   rawCardCount?: number;
+  groupKey?: string;
 }): Promise<void> {
   if (!flyerHashDbEnabled()) {
     return;
   }
+  const groupKey = input.groupKey ?? ANCHOR_FLYER_HASH_GROUP;
   try {
-    const previous = await readWeeklyAdFlyerOfferCount(input.chain);
+    const previous = await readWeeklyAdFlyerOfferCount(input.chain, groupKey);
     const offerCount = offerCountToRemember(previous, input.offerCount);
     const rawCardCount =
       input.rawCardCount === undefined
         ? null
         : offerCountToRemember(
-            await readWeeklyAdFlyerRawCardCount(input.chain),
+            await readWeeklyAdFlyerRawCardCount(input.chain, groupKey),
             input.rawCardCount,
           );
     await getDbPool().query(
       `
         insert into weekly_ad_flyer_hashes (
-          chain, content_hash, offer_count, raw_card_count, recorded_at
+          chain, group_key, content_hash, offer_count, raw_card_count, recorded_at
         )
-        values ($1, $2, $3, $4, now())
-        on conflict (chain) do update set
+        values ($1, $2, $3, $4, $5, now())
+        on conflict (chain, group_key) do update set
           content_hash = excluded.content_hash,
           offer_count = excluded.offer_count,
           raw_card_count = coalesce(excluded.raw_card_count, weekly_ad_flyer_hashes.raw_card_count),
           price_miss_reason = null,
           recorded_at = now()
       `,
-      [input.chain, input.contentHash, offerCount, rawCardCount],
+      [input.chain, groupKey, input.contentHash, offerCount, rawCardCount],
     );
   } catch (error) {
     logServerError("weekly-ad-flyer-hash.remember", error);

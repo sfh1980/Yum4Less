@@ -85,14 +85,13 @@ describe("provider rollout", () => {
     expect(rollout.note).toContain("not this store");
   });
 
-  it("labels Target with shopper-facing estimates copy before promotion passes", () => {
+  it("labels parked Target with the planning note", () => {
     const rollout = getProviderRolloutForStore("Target Mechanicsville");
 
     expect(rollout.chain).toBe("target");
     expect(rollout.status).toBe("coming-soon");
     expect(rollout.recommendationEnabled).toBe(false);
-    expect(rollout.note).toContain("saved sale prices");
-    expect(rollout.note).toContain("verify in store");
+    expect(rollout.note).toBe(PLANNING_ONLY_ROLLOUT_NOTE);
   });
 
   it("labels Whole Foods with shopper-facing estimates copy before promotion passes", () => {

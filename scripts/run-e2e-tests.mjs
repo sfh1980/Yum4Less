@@ -62,14 +62,16 @@ function assertE2eSettingsBootstrapStores(databaseName) {
   }
 }
 
-/** Fail closed if fixture ingest skipped a rewrite after price_observations were wiped. */
+/**
+ * Fail closed if fixture ingest skipped a rewrite after price_observations were wiped.
+ * Parked chains (Walmart, Target) are map context and are not priced.
+ */
 function assertE2eFixtureWeeklyAdPrices(databaseName) {
   const requiredIds = [
     "kroger-mechanicsville",
     "aldi-mechanicsville",
     "publix-1626",
     "food-lion-mechanicsville",
-    "walmart-rocketts",
   ];
   for (const storeId of requiredIds) {
     const count = psqlQueryScalar(

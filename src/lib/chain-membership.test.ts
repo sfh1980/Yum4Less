@@ -57,7 +57,7 @@ describe("chain membership snapshot", () => {
     expect(KNOWN_DINNER_ADAPTER_CHAIN_IDS).toContain("lidl");
     expect(KNOWN_DINNER_ADAPTER_CHAIN_IDS).toContain("dollar-general");
     expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).toContain("lidl");
-    expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).toContain("target");
+    expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).not.toContain("target");
     expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).toContain(
       "dollar-general",
     );

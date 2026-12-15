@@ -283,6 +283,41 @@ export async function runMorningReport(): Promise<void> {
       }
     }
   }
+  let adGroupLines: string[] = [];
+  try {
+    const { loadLatestWeeklyAdGroupReports } = await import(
+      "@/lib/weekly-ad-ingestion/weekly-ad-group-repository"
+    );
+    const { morningAdGroupSentences } = await import(
+      "@/lib/weekly-ad-ingestion/weekly-ad-group-plan"
+    );
+    const reports = await loadLatestWeeklyAdGroupReports();
+    const byChain = new Map<string, (typeof reports)>();
+    for (const report of reports) {
+      const list = byChain.get(report.chain) ?? [];
+      list.push(report);
+      byChain.set(report.chain, list);
+    }
+    adGroupLines = morningAdGroupSentences(
+      [...byChain.entries()].map(([chain, groups]) => ({
+        displayName:
+          chainPrices?.find((fact) => fact.chainId === chain)?.displayName ?? chain,
+        groups: groups.map((group) => ({
+          groupKey: group.groupKey,
+          action: group.action,
+          reason: group.reason,
+          storeCount: group.storeCount,
+          pricedStoreCount: group.pricedStoreCount,
+          outsideState: group.outsideState,
+          kind: group.kind,
+        })),
+      })),
+    );
+  } catch (error) {
+    if (!(error instanceof Error) || !/weekly_ad_group_runs/i.test(error.message)) {
+      throw error;
+    }
+  }
   let sameAdLines: string[] = [];
   try {
     const saved = await loadLatestSameAdReport();
@@ -336,6 +371,7 @@ export async function runMorningReport(): Promise<void> {
     recipeImportNeedsYouAfter,
     ...(cloudflare ? { cloudflare } : {}),
     ...(sameAdLines.length > 0 ? { sameAdLines } : {}),
+    ...(adGroupLines.length > 0 ? { adGroupLines } : {}),
   });
 
   const checksReported = outsideChecksAreReported(todayCodeTests, todaySiteCheck);

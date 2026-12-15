@@ -259,6 +259,10 @@ export function migrationEffectPresent(version, db) {
                and (
                  (shopper_ranked = false and rollout_stage = 'ingest_only')
                  or (shopper_ranked = true and rollout_stage = 'ranked')
+                 or (shopper_ranked = false
+                   and settings_selectable = false
+                   and promotion_blocked = true
+                   and rollout_stage = 'map_context')
                )`,
           ),
         ) === 1
@@ -295,17 +299,56 @@ export function migrationEffectPresent(version, db) {
         ) === 1
       );
     case "036":
+      // 052 parks Target after 036 promoted it. Treat the parked row as 036-applied
+      // so a full init does not re-run 036 and undo 052. Lidl stays ranked.
       return (
         db.tableExists("chain_registry") &&
         Number(
           db.queryScalar(
             `select count(*) from chain_registry
-             where chain_id in ('target', 'lidl')
+             where (
+               chain_id = 'lidl'
                and shopper_ranked = true
                and settings_selectable = true
-               and rollout_stage = 'ranked'`,
+               and rollout_stage = 'ranked'
+             ) or (
+               chain_id = 'target'
+               and (
+                 (shopper_ranked = true
+                   and settings_selectable = true
+                   and rollout_stage = 'ranked')
+                 or (shopper_ranked = false
+                   and settings_selectable = false
+                   and promotion_blocked = true
+                   and weekly_ad_eligible = true
+                   and rollout_stage = 'map_context')
+               )
+             )`,
           ),
         ) === 2
+      );
+    case "052":
+      return (
+        db.tableExists("chain_registry") &&
+        Number(
+          db.queryScalar(
+            `select count(*) from chain_registry
+             where chain_id = 'target'
+               and shopper_ranked = false
+               and settings_selectable = false
+               and promotion_blocked = true
+               and weekly_ad_eligible = true
+               and rollout_stage = 'map_context'`,
+          ),
+        ) === 1
+      );
+    case "053":
+      return (
+        db.columnExists("active_markets", "owner_price_approved") &&
+        db.columnExists("weekly_ad_flyer_hashes", "group_key") &&
+        db.tableExists("weekly_ad_fetch_caps") &&
+        db.tableExists("weekly_ad_group_graduation") &&
+        db.tableExists("weekly_ad_group_runs")
       );
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave

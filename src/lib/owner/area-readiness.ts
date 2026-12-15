@@ -57,6 +57,8 @@ export type AreaReadinessChainRow = {
   adapter: AreaReadinessAdapter;
   freshPriceRows: number;
   sameAdAsAnchor: SameAdAsAnchor;
+  /** Same-ad content group for this ZIP, or a gap word when the check has no group. */
+  adGroup: string;
   gap: AreaReadinessGap | null;
 };
 
@@ -129,6 +131,7 @@ export function buildAreaReadinessZip(input: {
   stores: readonly AreaReadinessStore[];
   registry: readonly AreaReadinessRegistryChain[];
   sameAdByChain?: ReadonlyMap<string, SameAdAsAnchor>;
+  adGroupByChain?: ReadonlyMap<string, string>;
 }): AreaReadinessZip {
   const registryById = new Map(input.registry.map((chain) => [chain.chainId, chain]));
   const chainIds = new Set<string>();
@@ -164,6 +167,7 @@ export function buildAreaReadinessZip(input: {
       freshPriceRows,
       sameAdAsAnchor:
         input.sameAdByChain?.get(chainId) ?? SAME_AD_AS_ANCHOR_NOT_CHECKED,
+      adGroup: input.adGroupByChain?.get(chainId) ?? SAME_AD_AS_ANCHOR_NOT_CHECKED,
       gap: readinessGapForChain({
         pinCount: pins.length,
         pinsInStores,

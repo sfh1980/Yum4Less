@@ -55,6 +55,8 @@ export function assembleMorningChainPriceFacts(input: {
   startingLaterBySource?: readonly { sourceName: string; freshCount: number }[];
   admittedStoreCounts?: ReadonlyMap<string, number>;
   catalogStoreCounts?: ReadonlyMap<string, number>;
+  flyerSeenAgainChainIds?: ReadonlySet<string>;
+  storeLocatorResolvedChainIds?: ReadonlySet<string>;
 }): MorningChainPriceFact[] {
   const freshOfficial = new Map<string, number>();
   const freshFlyer = new Map<string, number>();
@@ -94,6 +96,12 @@ export function assembleMorningChainPriceFacts(input: {
       if (row.priceGraduated !== undefined) {
         fact.priceGraduated = row.priceGraduated;
         fact.pricedGoodNights = row.pricedGoodNights ?? 0;
+      }
+      if (input.flyerSeenAgainChainIds?.has(row.chainId)) {
+        fact.flyerSeenAgain = true;
+      }
+      if (input.storeLocatorResolvedChainIds?.has(row.chainId)) {
+        fact.storeLocatorResolved = true;
       }
       if (input.catalogStoreCounts) {
         fact.shopperRanked = row.shopperRanked === true;
@@ -154,6 +162,7 @@ export async function loadMorningChainPriceFacts(input: {
   const shopperCounts = await loadShopperPriceCounts(pool);
   const admitted = await listAdmittedChains(input.activeZipCodes);
   const missReasons = await loadPriceMissReasons(pool);
+  const parkedSignals = await loadParkedSameAdSignals(pool);
   return assembleMorningChainPriceFacts({
     registry: registryResult.rows.map((row) => ({
       chainId: row.chain_id,
@@ -171,6 +180,8 @@ export async function loadMorningChainPriceFacts(input: {
     freshBySource: freshness.bySource,
     visibleBySource: shopperCounts.visibleBySource,
     startingLaterBySource: shopperCounts.startingLaterBySource,
+    flyerSeenAgainChainIds: parkedSignals.flyerSeenAgain,
+    storeLocatorResolvedChainIds: parkedSignals.storeLocatorResolved,
   });
 }
 
@@ -223,16 +234,73 @@ async function loadShopperPriceCounts(pool: ReturnType<typeof getDbPool>): Promi
  * Last miss reason per chain. A database that has not applied 043 yet
  * returns an empty map so the note still uses the generic sentence.
  */
+/**
+ * A parked Flipp chain with a flyer, or a parked store-locator chain that
+ * resolved a store, on a check from this ad week or the last eight days.
+ */
+async function loadParkedSameAdSignals(
+  pool: ReturnType<typeof getDbPool>,
+): Promise<{ flyerSeenAgain: Set<string>; storeLocatorResolved: Set<string> }> {
+  const empty = { flyerSeenAgain: new Set<string>(), storeLocatorResolved: new Set<string>() };
+  try {
+    const { currentAdWeek } = await import("@/lib/same-ad/same-ad-group");
+    const { readBusinessTimeZone } = await import("@/lib/business-time-zone");
+    const adWeek = currentAdWeek(new Date(), readBusinessTimeZone());
+    const result = await pool.query<{
+      chain_id: string;
+      mode: string;
+      has_flyer: boolean;
+      resolved: boolean;
+    }>(
+      `
+        with latest as (
+          select ad_week, checked_at
+          from same_ad_runs
+          order by checked_at desc
+          limit 1
+        )
+        select
+          checks.chain_id,
+          checks.mode,
+          bool_or(checks.has_flyer) as has_flyer,
+          bool_or(checks.match_vs_anchor in ('same', 'different')) as resolved
+        from same_ad_checks as checks
+        join latest on latest.ad_week = checks.ad_week
+        where latest.ad_week = $1::date
+           or latest.checked_at >= now() - interval '8 days'
+        group by checks.chain_id, checks.mode
+      `,
+      [adWeek],
+    );
+    for (const row of result.rows) {
+      if (row.mode === "flipp_regional" && row.has_flyer) {
+        empty.flyerSeenAgain.add(row.chain_id);
+      }
+      if (
+        (row.mode === "store_promotions" || row.mode === "store_page") &&
+        row.resolved
+      ) {
+        empty.storeLocatorResolved.add(row.chain_id);
+      }
+    }
+    return empty;
+  } catch (error) {
+    logServerError("morning-report.parked-same-ad", error);
+    return { flyerSeenAgain: new Set(), storeLocatorResolved: new Set() };
+  }
+}
+
 async function loadPriceMissReasons(
   pool: ReturnType<typeof getDbPool>,
 ): Promise<Map<string, string>> {
   try {
     const result = await pool.query<{ chain: string; price_miss_reason: string }>(
       `
-        select chain, price_miss_reason
+        select distinct on (chain) chain, price_miss_reason
         from weekly_ad_flyer_hashes
         where price_miss_reason is not null
           and btrim(price_miss_reason) <> ''
+        order by chain, case when group_key = 'anchor' then 0 else 1 end, recorded_at desc
       `,
     );
     return new Map(

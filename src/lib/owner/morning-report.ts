@@ -193,6 +193,10 @@ export type MorningChainPriceFact = {
   /** False until this chain has priced a store on three nights. */
   priceGraduated?: boolean;
   pricedGoodNights?: number;
+  /** Latest same-ad check listed a flyer for this parked chain. */
+  flyerSeenAgain?: boolean;
+  /** Latest same-ad check resolved a store for this parked locator chain. */
+  storeLocatorResolved?: boolean;
 };
 
 const CHAIN_PRICE_EXCEPTION_LINE =
@@ -785,20 +789,35 @@ export function parkedMorningChainLines(
       chain.saleSource &&
       chain.displayName.trim(),
   );
+  const flyerAgain = (chain: MorningChainPriceFact) =>
+    chain.freshFlyerCount > 0 || chain.flyerSeenAgain === true;
   const quietNames = parked
-    .filter((chain) => chain.freshOfficialCount + chain.freshFlyerCount <= 0)
+    .filter(
+      (chain) =>
+        chain.freshOfficialCount + chain.freshFlyerCount <= 0 &&
+        !chain.flyerSeenAgain &&
+        !chain.storeLocatorResolved,
+    )
     .map((chain) => chain.displayName.trim())
     .sort((left, right) => left.localeCompare(right));
   const backOn = parked
-    .filter((chain) => chain.freshFlyerCount > 0)
+    .filter((chain) => flyerAgain(chain))
     .map(
       (chain) =>
         `${chain.displayName.trim()} has a Flipp ad again — consider turning it back on.`,
     )
     .sort((left, right) => left.localeCompare(right));
+  const storesAgain = parked
+    .filter((chain) => chain.storeLocatorResolved === true && !flyerAgain(chain))
+    .map(
+      (chain) =>
+        `${chain.displayName.trim()} resolves stores again — consider turning it back on.`,
+    )
+    .sort((left, right) => left.localeCompare(right));
   return [
     ...(quietNames.length > 0 ? [`Parked (map only): ${quietNames.join(", ")}.`] : []),
     ...backOn,
+    ...storesAgain,
   ];
 }
 
@@ -1048,6 +1067,8 @@ export type MorningReportInput = {
   siteCheckLine?: string;
   /** Latest same-ad check. Informational. Does not set Needs you. */
   sameAdLines?: readonly string[];
+  /** Last night's ad-group outcomes. Informational. Does not set Needs you. */
+  adGroupLines?: readonly string[];
 };
 
 export function composeMorningReport(input: MorningReportInput): {
@@ -1095,6 +1116,12 @@ export function composeMorningReport(input: MorningReportInput): {
         ? "Prices are from the last day."
         : "Prices are not from the last day.",
     );
+  }
+
+  for (const line of input.adGroupLines ?? []) {
+    if (line.trim()) {
+      lines.push(line);
+    }
   }
 
   if (input.addedZipCodes.length > 0) {

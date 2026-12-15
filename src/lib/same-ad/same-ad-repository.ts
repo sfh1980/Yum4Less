@@ -76,6 +76,7 @@ export async function loadLatestSameAdReport(): Promise<{
   summary: string | null;
   parkedFlyerLines: string[];
   labelsByZip: Map<string, Map<string, SameAdMatch>>;
+  groupsByZip: Map<string, Map<string, string>>;
 } | null> {
   const pool = getDbPool();
   const run = await pool.query<{
@@ -98,15 +99,17 @@ export async function loadLatestSameAdReport(): Promise<{
     chain_id: string;
     zip_code: string;
     match_vs_anchor: SameAdMatch;
+    group_key: string | null;
   }>(
     `
-      select chain_id, zip_code, match_vs_anchor
+      select chain_id, zip_code, match_vs_anchor, group_key
       from same_ad_checks
       where ad_week = $1::date
     `,
     [latest.ad_week],
   );
   const labelsByZip = new Map<string, Map<string, SameAdMatch>>();
+  const groupsByZip = new Map<string, Map<string, Set<string>>>();
   for (const row of checks.rows) {
     if (!row.zip_code) {
       continue;
@@ -115,6 +118,20 @@ export async function loadLatestSameAdReport(): Promise<{
     const current = chainLabels.get(row.chain_id);
     chainLabels.set(row.chain_id, preferMatch(current, row.match_vs_anchor));
     labelsByZip.set(row.zip_code, chainLabels);
+    const label = row.group_key?.trim() || row.match_vs_anchor;
+    const chainGroups = groupsByZip.get(row.zip_code) ?? new Map<string, Set<string>>();
+    const keys = chainGroups.get(row.chain_id) ?? new Set<string>();
+    keys.add(label);
+    chainGroups.set(row.chain_id, keys);
+    groupsByZip.set(row.zip_code, chainGroups);
+  }
+  const groupLabels = new Map<string, Map<string, string>>();
+  for (const [zipCode, chains] of groupsByZip) {
+    const labels = new Map<string, string>();
+    for (const [chainId, keys] of chains) {
+      labels.set(chainId, [...keys].sort().join(", "));
+    }
+    groupLabels.set(zipCode, labels);
   }
   return {
     summary: latest.summary,
@@ -122,6 +139,7 @@ export async function loadLatestSameAdReport(): Promise<{
       ? latest.parked_flyer_line.split("\n").filter(Boolean)
       : [],
     labelsByZip,
+    groupsByZip: groupLabels,
   };
 }
 

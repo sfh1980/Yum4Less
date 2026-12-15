@@ -88,6 +88,35 @@ export function graduationProgressAfterNight(input: {
  * A chain that already graduated is left alone. An error with no saved price
  * does not count.
  */
+/** One good night for a chain+group that priced a store and has not graduated. */
+export async function recordPricedGroupNights(
+  groups: readonly { chain: string; groupKey: string }[],
+): Promise<void> {
+  const unique = [
+    ...new Map(groups.map((group) => [`${group.chain}|${group.groupKey}`, group])).values(),
+  ];
+  if (unique.length === 0) {
+    return;
+  }
+  const { getDbPool } = await import("@/lib/db");
+  await getDbPool().query(
+    `
+      insert into weekly_ad_group_graduation (chain, group_key, priced_good_nights, price_graduated)
+      select chain, group_key, 1, (1 >= $3)
+      from unnest($1::text[], $2::text[]) as incoming(chain, group_key)
+      on conflict (chain, group_key) do update set
+        priced_good_nights = weekly_ad_group_graduation.priced_good_nights + 1,
+        price_graduated = (weekly_ad_group_graduation.priced_good_nights + 1) >= $3
+      where weekly_ad_group_graduation.price_graduated = false
+    `,
+    [
+      unique.map((group) => group.chain),
+      unique.map((group) => group.groupKey),
+      PRICE_GRADUATION_GOOD_NIGHTS,
+    ],
+  );
+}
+
 export async function recordPricedNights(chainIds: readonly string[]): Promise<void> {
   if (chainIds.length === 0) {
     return;

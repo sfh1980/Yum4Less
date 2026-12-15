@@ -57,12 +57,13 @@ describe("chain_registry and store_coverage (integration)", () => {
       "ranked",
     );
     expect(registry.find((row) => row.chainId === "target")?.rolloutStage).toBe(
-      "ranked",
+      "map_context",
     );
     expect(registry.find((row) => row.chainId === "target")?.weeklyAdEligible).toBe(
       true,
     );
-    expect(registry.find((row) => row.chainId === "target")?.shopperRanked).toBe(true);
+    expect(registry.find((row) => row.chainId === "target")?.shopperRanked).toBe(false);
+    expect(registry.find((row) => row.chainId === "target")?.promotionBlocked).toBe(true);
     expect(registry.find((row) => row.chainId === "whole-foods")?.rolloutStage).toBe(
       "ranked",
     );
