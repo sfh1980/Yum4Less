@@ -24,6 +24,7 @@ import {
   storePassesIngestFence,
 } from "@/lib/market-ingest-fence";
 import {
+  getWeeklyAdIngestionClients,
   isWeeklyAdChain,
   runWeeklyAdIngestionForStores,
   type WeeklyAdIngestFlyerCluster,
@@ -39,6 +40,7 @@ import {
   recordPricedGroupNights,
   recordPricedNights,
 } from "@/lib/chain-price-graduation";
+import { resolveNightlyAnchorStoreIds } from "@/lib/weekly-ad-ingestion/nightly-anchor-store";
 import { formatWeeklyAdGroupDetailLine } from "@/lib/weekly-ad-ingestion/weekly-ad-group-plan";
 import {
   loadWeeklyAdGroupPlan,
@@ -109,6 +111,11 @@ async function main() {
 
   const zipCodes = await resolveScheduledIngestZipCodes();
   const { snapshot } = await getMarketDataSnapshot();
+  const sourceStoreIdById = new Map(
+    snapshot.stores.flatMap((store) =>
+      store.sourceStoreId ? [[store.id, store.sourceStoreId] as const] : [],
+    ),
+  );
 
   const mergeChains = groceryMergeChainsFromRegistry(await listChainRegistry());
   const weeklyAdCandidates = buildWeeklyAdIngestStoreCandidates(
@@ -245,13 +252,23 @@ async function main() {
       touchingByActiveZip: flyerCluster.touchingByActiveZip,
     });
     const runIds = new Set(runStores.map((store) => store.id));
+    const planStores = [...admittedById.values()].filter((store) => runIds.has(store.id));
+    const nightlyAnchorStoreIdByChain = await resolveNightlyAnchorStoreIds({
+      zipCode: flyerZipCode,
+      rankedChainIds: new Set(membership.shopperRankedChainIds),
+      stores: planStores.map((store) => ({
+        id: store.id,
+        chain: store.chain,
+        sourceStoreId: sourceStoreIdById.get(store.id) ?? null,
+      })),
+      clients: getWeeklyAdIngestionClients(),
+    });
     const groupPlan = await loadWeeklyAdGroupPlan({
       anchorZip: flyerZipCode,
+      nightlyAnchorStoreIdByChain,
       pricedZipCodes,
       shopperRankedChainIds: membership.shopperRankedChainIds,
-      stores: [...admittedById.values()]
-        .filter((store) => runIds.has(store.id))
-        .map((store) => ({
+      stores: planStores.map((store) => ({
           id: store.id,
           name: store.name,
           chain: store.chain,

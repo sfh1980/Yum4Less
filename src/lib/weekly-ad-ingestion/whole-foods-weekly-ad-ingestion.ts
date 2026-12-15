@@ -50,6 +50,11 @@ export function createWholeFoodsWeeklyAdIngestionClient(
       "https://www.wholefoodsmarket.com/sales-flyer",
     ],
     ingestWeeklyAd: (input) => ingestWholeFoodsWeeklyAd(input, deps),
+    resolveNightlyRetailerStoreId: async (zipCode) => {
+      const resolveStore = deps?.resolveStoreForZip ?? resolveWholeFoodsStoreForZip;
+      const resolved = await resolveStore(zipCode);
+      return resolved?.storeId ?? null;
+    },
   };
 }
 

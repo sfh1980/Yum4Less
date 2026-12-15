@@ -48,6 +48,9 @@ export function readWholeFoodsStoreIdFromPayload(
   return storeId;
 }
 
+/** One successful locator result per ZIP when no test double is passed in. */
+const wholeFoodsStoreByZip = new Map<string, WholeFoodsLocatorStore>();
+
 export async function resolveWholeFoodsStoreForZip(
   zipCode: string,
   deps?: WholeFoodsWeeklyAdStoreDeps,
@@ -56,13 +59,19 @@ export async function resolveWholeFoodsStoreForZip(
   if (!/^\d{5}$/.test(trimmedZip)) {
     return undefined;
   }
+  if (!deps) {
+    const cached = wholeFoodsStoreByZip.get(trimmedZip);
+    if (cached) {
+      return cached;
+    }
+  }
 
   const overrideStoreId = process.env.WHOLE_FOODS_STORE_NUMBER?.trim();
   if (overrideStoreId && /^\d+$/.test(overrideStoreId)) {
     const summary =
       (await (deps?.fetchSummary ?? fetchWholeFoodsStoreSummary)(overrideStoreId)) ??
       {};
-    return {
+    const overridden = {
       storeId: overrideStoreId,
       locationName:
         process.env.WHOLE_FOODS_STORE_NAME?.trim() ||
@@ -76,6 +85,10 @@ export async function resolveWholeFoodsStoreForZip(
       addressLine1: summary.addressLine1,
       postalCode: summary.postalCode,
     };
+    if (!deps) {
+      wholeFoodsStoreByZip.set(trimmedZip, overridden);
+    }
+    return overridden;
   }
 
   const fetchClosest = deps?.fetchClosest ?? defaultFetchClosest(deps);
@@ -88,7 +101,7 @@ export async function resolveWholeFoodsStoreForZip(
     (await (deps?.fetchSummary ?? fetchWholeFoodsStoreSummary)(closest.storeId)) ??
     {};
 
-  return {
+  const resolved = {
     storeId: closest.storeId,
     locationName: summary.locationName || "Whole Foods Market",
     city: summary.city || "Unknown",
@@ -98,6 +111,10 @@ export async function resolveWholeFoodsStoreForZip(
     addressLine1: summary.addressLine1,
     postalCode: summary.postalCode,
   };
+  if (!deps) {
+    wholeFoodsStoreByZip.set(trimmedZip, resolved);
+  }
+  return resolved;
 }
 
 function defaultFetchClosest(

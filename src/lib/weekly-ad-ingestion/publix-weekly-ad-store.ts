@@ -4,11 +4,28 @@ import {
 } from "@/lib/providers/publix/publix-services-api-client";
 import type { PublixStoreCookie } from "@/lib/providers/publix/publix-services-api-types";
 
-export async function resolvePublixStoreForZip(zipCode: string): Promise<{
+export type PublixResolvedStore = {
   storeKey?: string;
   storeName?: string;
   storeCookie?: PublixStoreCookie;
-}> {
+};
+
+/** One successful locator result per ZIP. The night resolves for the plan, then the fetch reads this. */
+const publixStoreByZip = new Map<string, PublixResolvedStore>();
+
+export async function resolvePublixStoreForZip(zipCode: string): Promise<PublixResolvedStore> {
+  const cached = publixStoreByZip.get(zipCode);
+  if (cached?.storeCookie) {
+    return cached;
+  }
+  const resolved = await resolvePublixStoreForZipUncached(zipCode);
+  if (resolved.storeCookie) {
+    publixStoreByZip.set(zipCode, resolved);
+  }
+  return resolved;
+}
+
+async function resolvePublixStoreForZipUncached(zipCode: string): Promise<PublixResolvedStore> {
   const overrideStoreNumber = process.env.PUBLIX_STORE_NUMBER?.trim();
   if (overrideStoreNumber) {
     const storeNumber = Number.parseInt(overrideStoreNumber, 10);

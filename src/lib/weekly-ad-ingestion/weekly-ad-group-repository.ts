@@ -18,12 +18,15 @@ export async function loadWeeklyAdGroupPlan(input: {
   pricedZipCodes: ReadonlySet<string>;
   stores: readonly AdGroupStore[];
   shopperRankedChainIds: readonly string[];
+  /** Catalog store the adapter already fetches, per store-page chain. */
+  nightlyAnchorStoreIdByChain?: ReadonlyMap<string, string>;
   now?: Date;
 }): Promise<PlannedAdGroup[]> {
   const now = input.now ?? new Date();
   const loaded = await loadWeeklyAdGroupInputs(now);
   return planAdGroupFetches({
     anchorZip: input.anchorZip,
+    nightlyAnchorStoreIdByChain: input.nightlyAnchorStoreIdByChain,
     pricedZipCodes: input.pricedZipCodes,
     approvedZipCodes: loaded.approvedZipCodes,
     stateByZip: loaded.stateByZip,

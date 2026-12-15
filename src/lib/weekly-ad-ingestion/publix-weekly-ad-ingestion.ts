@@ -32,6 +32,13 @@ export function createPublixWeeklyAdIngestionClient(): WeeklyAdIngestionClient {
     configured: true,
     researchTargets: config?.researchTargets ?? [],
     ingestWeeklyAd: ingestPublixWeeklyAd,
+    resolveNightlyRetailerStoreId: async (zipCode) => {
+      const resolved = await resolvePublixStoreForZip(zipCode);
+      const storeNumber = resolved.storeCookie?.StoreNumber;
+      return typeof storeNumber === "number" && Number.isFinite(storeNumber)
+        ? String(storeNumber)
+        : null;
+    },
   };
 }
 

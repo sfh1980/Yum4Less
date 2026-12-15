@@ -400,6 +400,84 @@ describe("weekly-ad groups from the same-ad check", () => {
     ]);
   });
 
+  it("keeps the store the adapter already fetches as the anchor group on the first night", () => {
+    const items = plan({
+      nightlyAnchorStoreIdByChain: new Map([
+        ["publix", "publix-1588"],
+        ["whole-foods", "whole-foods-10257"],
+      ]),
+      pricedZipCodes: new Set([ANCHOR_ZIP, "23220", "23059", "23116", "23233", "23294"]),
+      stores: [
+        store("aldi-23005", "aldi", [ANCHOR_ZIP]),
+        store("aldi-23220", "aldi", ["23220"]),
+        store("publix-1588", "publix", ["23059"]),
+        store("publix-1626", "publix", ["23116"]),
+        store("whole-foods-10257", "whole-foods", ["23233"]),
+        store("whole-foods-10598", "whole-foods", ["23294"]),
+      ],
+      savedRows: [
+        row("aldi", ANCHOR_ZIP, "same", "content:8251856"),
+        row("aldi", "23220", "different", "content:8251855"),
+        row("publix", "23059", "same", "content:publix-1588", {
+          mode: "store_page",
+          storeId: "publix-1588",
+        }),
+        row("publix", "23116", "same", "content:publix-1588", {
+          mode: "store_page",
+          storeId: "publix-1626",
+        }),
+        row("whole-foods", "23233", "same", "content:whole-foods-10257", {
+          mode: "store_promotions",
+          storeId: "whole-foods-10257",
+        }),
+        row("whole-foods", "23294", "same", "content:whole-foods-10257", {
+          mode: "store_promotions",
+          storeId: "whole-foods-10598",
+        }),
+      ],
+    });
+
+    expect(items.filter((item) => item.newGroup).map((item) => `${item.chain}|${item.groupKey}`)).toEqual([
+      "aldi|content:8251855",
+    ]);
+    expect(items.filter((item) => item.reason === "not fetched this night")).toEqual([]);
+    expect(fetches(items, "aldi").find((item) => item.groupKey === "content:8251856")).toMatchObject({
+      hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+      newGroup: false,
+      failLoud: true,
+    });
+    expect(fetches(items, "publix")).toEqual([
+      expect.objectContaining({
+        groupKey: "content:publix-1588",
+        hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+        anchorStoreId: "publix-1588",
+        zipCode: ANCHOR_ZIP,
+        newGroup: false,
+        graduated: true,
+        failLoud: true,
+        storeIds: ["publix-1588", "publix-1626"],
+      }),
+    ]);
+    expect(fetches(items, "whole-foods")).toEqual([
+      expect.objectContaining({
+        groupKey: "content:whole-foods-10257",
+        hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+        anchorStoreId: "whole-foods-10257",
+        zipCode: ANCHOR_ZIP,
+        newGroup: false,
+        graduated: true,
+        failLoud: true,
+        storeIds: ["whole-foods-10257", "whole-foods-10598"],
+      }),
+    ]);
+    expect(fetches(items, "aldi").find((item) => item.groupKey === "content:8251855")).toMatchObject({
+      hashGroupKey: "content:8251855",
+      newGroup: true,
+      failLoud: false,
+      action: "fetch",
+    });
+  });
+
   it("formats the night detail line and the morning sentences", () => {
     expect(
       formatWeeklyAdGroupDetailLine("aldi", [

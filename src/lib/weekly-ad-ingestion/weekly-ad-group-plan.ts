@@ -1,7 +1,9 @@
 /**
  * One night's weekly-ad fetches, decided from the latest same-ad check.
- * The flyer ZIP's group keeps the hash key `anchor` so rows saved before
- * group keys still match. No ZIP, state, or chain is named here.
+ * The group the chain already fetches keeps the hash key `anchor`, so rows
+ * saved before group keys still match. For a ZIP flyer that group contains
+ * the flyer ZIP. For a store page it contains the store the adapter already
+ * resolves. No ZIP, state, or chain is named here.
  */
 
 export const ANCHOR_FLYER_HASH_GROUP = "anchor";
@@ -37,8 +39,15 @@ export type AdGroupFetchCaps = {
 };
 
 export type PlanAdGroupFetchesInput = {
-  /** ZIP whose flyer is the existing hash group. */
+  /** ZIP whose flyer is the existing hash group for a ZIP-flyer chain. */
   anchorZip: string;
+  /**
+   * Catalog store id the chain's weekly-ad adapter already resolves for
+   * `anchorZip`. A store-page group that contains this store is that chain's
+   * existing anchor group. Omit a chain and a store-page group falls back to
+   * the flyer ZIP.
+   */
+  nightlyAnchorStoreIdByChain?: ReadonlyMap<string, string>;
   /** ZIPs already in that flyer's touching cluster. */
   pricedZipCodes: ReadonlySet<string>;
   /** ZIPs the owner has allowed a fetch for, including ones outside the cluster. */
@@ -194,20 +203,49 @@ export function planAdGroupFetches(input: PlanAdGroupFetchesInput): PlannedAdGro
       parkedAndSkips.push(missingItem(chain, missing));
     }
 
+    const nightlyStoreId = storeMode
+      ? input.nightlyAnchorStoreIdByChain?.get(chain)?.trim() ?? ""
+      : "";
+
     for (const [groupKey, groupStores] of members) {
       const zips = groupZipCodes(groupKey, groupStores, usable ? rows : []);
       const outside = zips.filter((zipCode) => !input.pricedZipCodes.has(zipCode));
       const blocked = outside.filter((zipCode) => !input.approvedZipCodes.has(zipCode));
-      const anchor = chooseAnchor({
-        anchorZip: input.anchorZip,
-        groupKey,
-        stores: groupStores,
-        zips,
-        storeMode,
-      });
-      const hashGroupKey = zips.includes(input.anchorZip)
-        ? ANCHOR_FLYER_HASH_GROUP
-        : groupKey;
+      const containsNightlyStore =
+        nightlyStoreId !== "" &&
+        groupContainsNightlyStore({
+          groupKey,
+          stores: groupStores,
+          rows: usable ? rows : [],
+          storeId: nightlyStoreId,
+        });
+      const containsAnchorZip = zips.includes(input.anchorZip);
+      const existingAnchor = storeMode
+        ? nightlyStoreId !== ""
+          ? containsNightlyStore
+          : containsAnchorZip
+        : containsAnchorZip;
+      const anchor = existingAnchor && storeMode
+        ? anchorForExistingStoreGroup({
+            anchorZip: input.anchorZip,
+            nightlyStoreId,
+            stores: groupStores,
+            fallback: chooseAnchor({
+              anchorZip: input.anchorZip,
+              groupKey,
+              stores: groupStores,
+              zips,
+              storeMode,
+            }),
+          })
+        : chooseAnchor({
+            anchorZip: input.anchorZip,
+            groupKey,
+            stores: groupStores,
+            zips,
+            storeMode,
+          });
+      const hashGroupKey = existingAnchor ? ANCHOR_FLYER_HASH_GROUP : groupKey;
       const item = contentItem({
         chain,
         groupKey,
@@ -577,6 +615,38 @@ function collapseClaims(claims: readonly ZipClaim[]): ZipClaim {
     return { kind: "missing" };
   }
   return { kind: "unconfirmed" };
+}
+
+function groupContainsNightlyStore(input: {
+  groupKey: string;
+  stores: readonly AdGroupStore[];
+  rows: readonly SavedAdGroupRow[];
+  storeId: string;
+}): boolean {
+  if (input.stores.some((store) => store.id === input.storeId)) {
+    return true;
+  }
+  if (input.groupKey === `content:${input.storeId}`) {
+    return true;
+  }
+  return input.rows.some(
+    (row) => row.groupKey === input.groupKey && row.storeId === input.storeId,
+  );
+}
+
+function anchorForExistingStoreGroup(input: {
+  anchorZip: string;
+  nightlyStoreId: string;
+  stores: readonly AdGroupStore[];
+  fallback: { label: string; zipCode: string; storeId: string; storeName: string };
+}): { label: string; zipCode: string; storeId: string; storeName: string } {
+  const store = input.stores.find((item) => item.id === input.nightlyStoreId);
+  return {
+    label: store?.id || input.fallback.label,
+    zipCode: input.anchorZip,
+    storeId: store?.id || input.fallback.storeId,
+    storeName: store?.name || input.fallback.storeName,
+  };
 }
 
 function groupZipCodes(

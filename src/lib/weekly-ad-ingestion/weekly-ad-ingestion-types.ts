@@ -103,6 +103,11 @@ export type WeeklyAdIngestionClient = {
   configured: boolean;
   researchTargets: string[];
   ingestWeeklyAd(input: WeeklyAdIngestionInput): Promise<WeeklyAdIngestionResult>;
+  /**
+   * Retailer store id this adapter already resolves for the flyer ZIP.
+   * Present only when the fetch is a store page rather than a ZIP flyer.
+   */
+  resolveNightlyRetailerStoreId?(zipCode: string): Promise<string | null>;
 };
 
 export type WeeklyAdOfferSyncSummary = {
