@@ -20,6 +20,7 @@ import {
 import { loadSameAdPlan } from "@/lib/same-ad/same-ad-plan";
 import { saveSameAdRun } from "@/lib/same-ad/same-ad-repository";
 import { formatSameAdRunLog, runSameAdCheck } from "@/lib/same-ad/same-ad-run";
+import { resolvePublixStoreForZip } from "@/lib/weekly-ad-ingestion/publix-weekly-ad-store";
 
 loadEnvLocal();
 
@@ -60,15 +61,17 @@ async function main() {
     return;
   }
 
-  const plan = await loadSameAdPlan();
+  const adWeek = currentAdWeek(now, timeZone, changeover);
+  const plan = await loadSameAdPlan({ adWeek });
   if (!plan.anchorZip) {
     console.log("No active ZIP. Nothing to compare.");
     return;
   }
 
+  const nightlyPublixStoreNumber = await nightlyPublixStoreNumberFor(plan.anchorZip, plan.chains);
   const { createLiveSameAdFetchers } = await import("../src/lib/same-ad/same-ad-live");
   const result = await runSameAdCheck({
-    adWeek: currentAdWeek(now, timeZone, changeover),
+    adWeek,
     anchorZip: plan.anchorZip,
     zipCodes: plan.zipCodes,
     chains: plan.chains,
@@ -78,6 +81,10 @@ async function main() {
     samplePerGroup: samplePerGroup(),
     gapMs: gapMs(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    overlapSamePercent: plan.overlapSamePercent,
+    zipState: plan.zipState,
+    priorCheckedStoreIds: plan.priorCheckedStoreIds,
+    nightlyPublixStoreNumber,
   });
 
   for (const line of formatSameAdRunLog(result)) {
@@ -91,6 +98,24 @@ async function main() {
   console.log(`Saved same-ad check for ad week ${result.adWeek}.`);
 }
 
+async function nightlyPublixStoreNumberFor(
+  anchorZip: string,
+  chains: readonly { mode: string; weeklyAdAdapter: string | null }[],
+): Promise<string | null> {
+  const publix = chains.some(
+    (chain) => chain.mode === "store_page" && chain.weeklyAdAdapter === "publix-weekly-ad",
+  );
+  if (!publix) {
+    return null;
+  }
+  const resolved = await resolvePublixStoreForZip(anchorZip);
+  const storeNumber = resolved.storeCookie?.StoreNumber;
+  return typeof storeNumber === "number" && Number.isFinite(storeNumber)
+    ? String(storeNumber)
+    : null;
+}
+
 main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
 });

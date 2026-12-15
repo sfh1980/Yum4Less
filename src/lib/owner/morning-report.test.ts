@@ -108,12 +108,12 @@ describe("morning report", () => {
     const note = composeMorningReport({
       ...quiet,
       sameAdLines: [
-        "Same-ad check: Food Lion 21/21 ZIPs match; Publix 2 groups; Target stores differ (64% overlap).",
+        "Same-ad check: Aldi: 3 ad groups (2 VA, 1 NC); same 20, different 8, missing 1, unconfirmed 4; 1 different id, same content.",
         "Walmart: a flyer is listed for at least one active ZIP.",
       ],
     });
     expect(note.body).toContain(
-      "Same-ad check: Food Lion 21/21 ZIPs match; Publix 2 groups; Target stores differ (64% overlap).",
+      "Same-ad check: Aldi: 3 ad groups (2 VA, 1 NC); same 20, different 8, missing 1, unconfirmed 4; 1 different id, same content.",
     );
     expect(note.body).toContain("Walmart: a flyer is listed for at least one active ZIP.");
     expect(note.needsAttention).toBe(false);

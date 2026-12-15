@@ -1,5 +1,10 @@
 import { buildFlippFlyersUrl } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
 import type { FlippFlyerSummary } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
+import {
+  buildFlippFlyerDocumentUrl,
+  parseFlippFlyerDocument,
+  type FlippFlyerDocument,
+} from "@/lib/weekly-ad-ingestion/flipp-flyer-document";
 import { parsePublixWeeklyAd } from "@/lib/weekly-ad-ingestion/parse-publix-weekly-ad";
 import { parseTargetWeeklyAd } from "@/lib/weekly-ad-ingestion/parse-target-weekly-ad";
 import { parseWholeFoodsWeeklyAd } from "@/lib/weekly-ad-ingestion/parse-whole-foods-weekly-ad";
@@ -7,10 +12,12 @@ import { buildPublixWeeklyAdUrl } from "@/lib/weekly-ad-ingestion/publix-weekly-
 import { fetchPublixWeeklyAdPage } from "@/lib/weekly-ad-ingestion/publix-weekly-ad-fetcher";
 import { resolvePublixStoreForZip } from "@/lib/weekly-ad-ingestion/publix-weekly-ad-store";
 import { fetchTargetWeeklyAdPromotionPayloads } from "@/lib/weekly-ad-ingestion/target-weekly-ad-fetcher";
-import { weeklyAdFlyerContentHash } from "@/lib/weekly-ad-ingestion/weekly-ad-flyer-hash";
+import { resolveTargetStoreForZip } from "@/lib/weekly-ad-ingestion/target-weekly-ad-store";
 import { fetchWholeFoodsSalesFlyerHtml } from "@/lib/weekly-ad-ingestion/whole-foods-weekly-ad-fetcher";
+import { pageDidNotFullyLoad, retailerStoreNumber } from "@/lib/same-ad/same-ad-group";
 import { readSameAdHttp, SameAdBlockedError } from "@/lib/same-ad/same-ad-http";
 import type {
+  FlyerItemsRead,
   FlyerListRead,
   SameAdChain,
   SameAdFetchers,
@@ -27,6 +34,7 @@ import type { PricedItem } from "@/lib/same-ad/same-ad-group";
 export function createLiveSameAdFetchers(): SameAdFetchers {
   return {
     listFlyers: listFlyers,
+    readFlyerItems: readFlyerItems,
     readStorePage: readStorePage,
     readStorePromotions: readStorePromotions,
   };
@@ -41,6 +49,30 @@ async function listFlyers(zipCode: string): Promise<FlyerListRead> {
     return { kind: "error", message: read.message };
   }
   return { kind: "flyers", flyers: flyerSummaries(read.body) };
+}
+
+async function readFlyerItems(flyerId: string, zipCode: string): Promise<FlyerItemsRead> {
+  const id = Number(flyerId);
+  if (!Number.isInteger(id)) {
+    return { kind: "error", message: `Flyer id ${flyerId} is not a number.` };
+  }
+  const read = await readSameAdHttp({
+    url: buildFlippFlyerDocumentUrl({ flyerId: id, postalCode: zipCode }),
+  });
+  if (!read.ok && read.stop) {
+    return { kind: "stop", status: read.status };
+  }
+  if (!read.ok) {
+    return { kind: "error", message: read.message };
+  }
+  if (!read.body || typeof read.body !== "object") {
+    return { kind: "error", message: `Flyer ${flyerId} did not return a document.` };
+  }
+  const offers = parseFlippFlyerDocument(read.body as FlippFlyerDocument);
+  return {
+    kind: "items",
+    items: offers.map((offer) => ({ name: offer.productName, price: offer.price })),
+  };
 }
 
 function flyerSummaries(body: unknown): FlippFlyerSummary[] {
@@ -86,14 +118,16 @@ async function readPublixPage(store: SameAdStore): Promise<StorePageAd> {
       html: page.html,
       networkJsonBodies: page.networkJsonBodies,
     });
-    if (offers.length === 0) {
+    const fullyLoaded = !pageDidNotFullyLoad(page.sectionLogs);
+    if (offers.length === 0 && fullyLoaded) {
       return { kind: "missing" };
     }
     return {
       kind: "ad",
-      identity: weeklyAdFlyerContentHash(offers),
+      items: offers.map((offer) => ({ name: offer.productName, price: offer.price })),
       validFrom: offers.find((offer) => offer.validFrom)?.validFrom ?? null,
       validThrough: offers.find((offer) => offer.validThrough)?.validThrough ?? null,
+      fullyLoaded,
     };
   } catch (error) {
     if (error instanceof SameAdBlockedError) {
@@ -110,19 +144,50 @@ async function readPublixPage(store: SameAdStore): Promise<StorePageAd> {
   }
 }
 
+async function resolveTargetRetailerId(
+  store: SameAdStore,
+): Promise<{ storeId: string } | { detail: string }> {
+  const existing = retailerStoreNumber(store.sourceStoreId);
+  if (existing) {
+    return { storeId: existing };
+  }
+  const where = /^\d{5}$/.test(store.zipCode) ? `ZIP ${store.zipCode}` : "this store";
+  try {
+    const located = await resolveTargetStoreForZip(store.zipCode, {
+      latitude: typeof store.latitude === "number" ? store.latitude : undefined,
+      longitude: typeof store.longitude === "number" ? store.longitude : undefined,
+      skipEnvOverride: true,
+    });
+    if (!located) {
+      return { detail: `Locator could not resolve a Target store for ${where}.` };
+    }
+    return { storeId: located.storeId };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Locator failed.";
+    if (/\b403\b/.test(message) || /\b429\b/.test(message)) {
+      throw error instanceof Error ? error : new Error(message);
+    }
+    return { detail: `Locator could not resolve a Target store for ${where}. ${message}` };
+  }
+}
+
 async function readStorePromotions(
   store: SameAdStore,
   chain: SameAdChain,
 ): Promise<StorePromotionAd> {
-  if (!store.sourceStoreId?.trim()) {
-    return { kind: "error", message: "No retailer store id on this row." };
-  }
   try {
     if (chain.weeklyAdAdapter === "target-weekly-ad") {
+      const resolved = await resolveTargetRetailerId(store);
+      if ("detail" in resolved) {
+        return { kind: "unconfirmed", detail: resolved.detail };
+      }
       const payload = await fetchTargetWeeklyAdPromotionPayloads({
-        storeId: store.sourceStoreId,
+        storeId: resolved.storeId,
       });
       return itemsOrMissing(parseTargetWeeklyAd({ promotionDetails: payload.details }));
+    }
+    if (!store.sourceStoreId?.trim()) {
+      return { kind: "unconfirmed", detail: "No retailer store id on this row." };
     }
     if (chain.weeklyAdAdapter === "whole-foods-weekly-ad") {
       const page = await fetchWholeFoodsSalesFlyerHtml({ storeId: store.sourceStoreId });

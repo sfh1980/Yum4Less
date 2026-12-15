@@ -142,3 +142,36 @@ function preferMatch(current: SameAdMatch | undefined, next: SameAdMatch): SameA
 export function countCheckRows(rows: readonly SameAdCheckRow[]): number {
   return rows.length;
 }
+
+/** The overlap percent at or above which two ads are the same content. Migration 051. */
+export async function loadSameAdOverlapThreshold(): Promise<number> {
+  const result = await getDbPool().query<{ overlap_same_percent: string | number }>(
+    `
+      select overlap_same_percent
+      from same_ad_settings
+      where id = 'default'
+    `,
+  );
+  const value = Number(result.rows[0]?.overlap_same_percent);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new Error(
+      "same_ad_settings.overlap_same_percent is missing. Apply migration 051.",
+    );
+  }
+  return value;
+}
+
+/** Stores whose page or promotions were actually compared last ad week. Skips are not included. */
+export async function loadPriorCheckedStoreIds(adWeek: string): Promise<string[]> {
+  const result = await getDbPool().query<{ store_id: string }>(
+    `
+      select distinct store_id
+      from same_ad_checks
+      where ad_week = $1::date - 7
+        and store_id <> ''
+        and match_vs_anchor <> 'unconfirmed'
+    `,
+    [adWeek],
+  );
+  return result.rows.map((row) => row.store_id).filter(Boolean);
+}

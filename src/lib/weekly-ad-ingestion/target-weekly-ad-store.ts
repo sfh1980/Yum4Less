@@ -18,6 +18,11 @@ export type TargetLocatorStore = {
 
 export type TargetWeeklyAdStoreDeps = {
   fetchJson?: (url: string) => Promise<{ status: number; json: unknown }>;
+  /** When both are set, the locator searches this point instead of the ZIP center. */
+  latitude?: number;
+  longitude?: number;
+  /** Same-ad checks resolve each store. A probe override would make every store the same id. */
+  skipEnvOverride?: boolean;
 };
 
 export async function resolveTargetStoreForZip(
@@ -25,12 +30,18 @@ export async function resolveTargetStoreForZip(
   deps?: TargetWeeklyAdStoreDeps,
 ): Promise<TargetLocatorStore | undefined> {
   const trimmedZip = zipCode.trim();
-  if (!/^\d{5}$/.test(trimmedZip)) {
+  const hasZip = /^\d{5}$/.test(trimmedZip);
+  const hasPoint =
+    typeof deps?.latitude === "number" &&
+    Number.isFinite(deps.latitude) &&
+    typeof deps?.longitude === "number" &&
+    Number.isFinite(deps.longitude);
+  if (!hasZip && !hasPoint) {
     return undefined;
   }
 
   const overrideStoreId = process.env.TARGET_STORE_NUMBER?.trim();
-  if (overrideStoreId && /^\d+$/.test(overrideStoreId)) {
+  if (!deps?.skipEnvOverride && overrideStoreId && /^\d+$/.test(overrideStoreId)) {
     return {
       storeId: overrideStoreId,
       locationName: process.env.TARGET_STORE_NAME?.trim() || "Target",
@@ -45,7 +56,16 @@ export async function resolveTargetStoreForZip(
   const key = resolveTargetApiKey();
   const url = new URL(TARGET_NEARBY_STORES_URL);
   url.searchParams.set("key", key);
-  url.searchParams.set("place", trimmedZip);
+  const latitude = deps?.latitude;
+  const longitude = deps?.longitude;
+  const place =
+    typeof latitude === "number" &&
+    Number.isFinite(latitude) &&
+    typeof longitude === "number" &&
+    Number.isFinite(longitude)
+      ? `${latitude},${longitude}`
+      : trimmedZip;
+  url.searchParams.set("place", place);
   url.searchParams.set("limit", "5");
   url.searchParams.set("within", "25");
   url.searchParams.set("unit", "mile");

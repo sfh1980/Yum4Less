@@ -82,6 +82,8 @@ export type PublixWeeklyAdFetchResult = {
   gotoStatus?: number | null;
   /** Set when the saved harvest is thin against a section page or the savings feed. */
   harvestThinReason?: string | null;
+  /** One line per category section. A max-wait or zero-card section is an incomplete load. */
+  sectionLogs?: PublixSectionLog[];
 };
 
 export type PublixWeeklyAdFetcherDeps = {
@@ -105,6 +107,7 @@ export type PublixWeeklyAdFetcherDeps = {
     gotoStatus?: number | null;
     pageSeenCount?: number;
     harvestThinReason?: string | null;
+    sectionLogs?: PublixSectionLog[];
   }>;
 };
 
@@ -147,6 +150,7 @@ export async function fetchPublixWeeklyAdPage(input: {
       expectedCardCount: browserResult.expectedCardCount,
       gotoStatus: browserResult.gotoStatus,
       harvestThinReason: browserResult.harvestThinReason,
+      sectionLogs: browserResult.sectionLogs,
     };
   }
 
@@ -192,6 +196,7 @@ export async function fetchPublixWeeklyAdWithBrowser(input: {
   expectedCardCount: number | null;
   gotoStatus: number | null;
   harvestThinReason: string | null;
+  sectionLogs: PublixSectionLog[];
 }> {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true });
@@ -371,6 +376,7 @@ export async function fetchPublixWeeklyAdWithBrowser(input: {
       expectedCardCount: settled.expectedCount,
       gotoStatus,
       harvestThinReason: harvestSanity.reason,
+      sectionLogs,
     };
   } finally {
     await browser.close();

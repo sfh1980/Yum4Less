@@ -7,18 +7,26 @@ import {
 } from "@/lib/grocery-file-same-chain-merge";
 import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import { sameAdMode } from "@/lib/same-ad/same-ad-mode";
+import {
+  loadPriorCheckedStoreIds,
+  loadSameAdOverlapThreshold,
+} from "@/lib/same-ad/same-ad-repository";
 import type { SameAdChain, SameAdStore } from "@/lib/same-ad/same-ad-run";
 
-export async function loadSameAdPlan(): Promise<{
+export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   anchorZip: string | null;
   zipCodes: string[];
   chains: SameAdChain[];
   stores: SameAdStore[];
   touchingByZip: Map<string, readonly string[]>;
+  zipState: Map<string, string>;
+  overlapSamePercent: number;
+  priorCheckedStoreIds: Set<string>;
 }> {
-  const [zipCodes, registry] = await Promise.all([
+  const [zipCodes, registry, overlapSamePercent] = await Promise.all([
     listActiveMarketZipCodes(),
     listChainRegistry(),
+    loadSameAdOverlapThreshold(),
   ]);
   const mergeChains = groceryMergeChainsFromRegistry(registry);
   const chains: SameAdChain[] = registry
@@ -64,7 +72,11 @@ export async function loadSameAdPlan(): Promise<{
   const stores: SameAdStore[] = [];
   for (const row of storesResult.rows) {
     const zipCode = row.postal_code?.trim() ?? "";
-    if (!/^\d{5}$/.test(zipCode)) {
+    const hasZip = /^\d{5}$/.test(zipCode);
+    const latitude = finiteCoordinate(row.latitude);
+    const longitude = finiteCoordinate(row.longitude);
+    const hasCoords = latitude !== null && longitude !== null;
+    if (!hasZip && !hasCoords) {
       continue;
     }
     const chainId = knownChainForExistingStore(
@@ -84,8 +96,10 @@ export async function loadSameAdPlan(): Promise<{
     stores.push({
       id: row.id,
       chainId,
-      zipCode,
+      zipCode: hasZip ? zipCode : "",
       sourceStoreId: row.source_store_id,
+      latitude,
+      longitude,
     });
   }
 
@@ -93,6 +107,10 @@ export async function loadSameAdPlan(): Promise<{
   const touchingByZip = touching.ok
     ? new Map(touching.touchingByZip)
     : new Map<string, readonly string[]>(zipCodes.map((zipCode) => [zipCode, []]));
+  const zipState = await loadZipStates(zipCodes);
+  const priorCheckedStoreIds = new Set(
+    input?.adWeek ? await loadPriorCheckedStoreIds(input.adWeek) : [],
+  );
 
   return {
     anchorZip: zipCodes[0] ?? null,
@@ -100,5 +118,35 @@ export async function loadSameAdPlan(): Promise<{
     chains,
     stores,
     touchingByZip,
+    zipState,
+    overlapSamePercent,
+    priorCheckedStoreIds,
   };
+}
+
+function finiteCoordinate(value: number | null): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function loadZipStates(zipCodes: readonly string[]): Promise<Map<string, string>> {
+  if (zipCodes.length === 0) {
+    return new Map();
+  }
+  const result = await getDbPool().query<{ zip_code: string; state: string }>(
+    `
+      select trim(zip_code) as zip_code, state
+      from zip_geocode_cache
+      where trim(zip_code) = any($1::text[])
+    `,
+    [zipCodes],
+  );
+  return new Map(
+    result.rows
+      .filter((row) => row.state?.trim())
+      .map((row) => [row.zip_code.trim(), row.state.trim()]),
+  );
 }

@@ -1,6 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { getDbPool } from "@/lib/db";
-import { saveSameAdRun, loadLatestSameAdReport } from "@/lib/same-ad/same-ad-repository";
+import {
+  loadSameAdOverlapThreshold,
+  saveSameAdRun,
+  loadLatestSameAdReport,
+} from "@/lib/same-ad/same-ad-repository";
 import type { SameAdRunResult } from "@/lib/same-ad/same-ad-run";
 
 const week = "2026-12-09";
@@ -33,6 +37,10 @@ const result: SameAdRunResult = {
 };
 
 describe("same-ad save", () => {
+  it("reads the overlap cutoff from the database", async () => {
+    expect(await loadSameAdOverlapThreshold()).toBe(90);
+  });
+
   afterAll(async () => {
     const pool = getDbPool();
     await pool.query(`delete from same_ad_checks where ad_week = $1::date`, [week]);

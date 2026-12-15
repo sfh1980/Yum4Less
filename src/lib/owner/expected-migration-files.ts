@@ -55,4 +55,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "048_park_walmart.sql",
   "049_chain_price_graduation.sql",
   "050_same_ad_checks.sql",
+  "051_same_ad_overlap_threshold.sql",
 ] as const;

@@ -387,6 +387,15 @@ export function migrationEffectPresent(version, db) {
       );
     case "050":
       return db.tableExists("same_ad_checks") && db.tableExists("same_ad_runs");
+    case "051":
+      return (
+        db.tableExists("same_ad_settings") &&
+        Number(
+          db.queryScalar(
+            `select count(*) from same_ad_settings where id = 'default'`,
+          ),
+        ) === 1
+      );
     default:
       return false;
   }

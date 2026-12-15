@@ -1,14 +1,23 @@
 import type { FlippFlyerSummary } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
 import { selectFlyersForWeeklyAdPersist } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
+import { clusterActiveZipCodes, flyerZipClusterMemberSet } from "@/lib/geo/active-zip-clusters";
+import { pickPrimaryWeeklyAdIngestStoreForChain } from "@/lib/weekly-ad-ingestion/weekly-ad-ingest-store-priority";
 import {
-  flyerIdentityKey,
-  matchFlyersAgainstAnchor,
+  ANCHOR_PAGE_DID_NOT_FULLY_LOAD,
+  DEFAULT_SAME_AD_OVERLAP_PERCENT,
+  PAGE_DID_NOT_FULLY_LOAD,
+  SKIPPED_THIS_WEEK,
+  canonicalIdsByOverlap,
+  compareFlyersForAdWeek,
+  contentGroupKey,
+  countAdGroupsByState,
+  flyerCoveringAdWeek,
+  matchStoreByNumber,
+  overlapDetail,
   parkedFlyerLine,
   promotionOverlapPercent,
-  referenceStoreId,
-  sampleStoresPerGroup,
+  rotateStoresForSample,
   sameAdMorningLine,
-  zipGroupsFromTouching,
   type FlyerIdentity,
   type PricedItem,
   type SameAdMatch,
@@ -31,10 +40,19 @@ export type SameAdStore = {
   chainId: string;
   zipCode: string;
   sourceStoreId: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type StorePageAd =
-  | { kind: "ad"; identity: string; validFrom: string | null; validThrough: string | null }
+  | {
+      kind: "ad";
+      items: PricedItem[];
+      validFrom: string | null;
+      validThrough: string | null;
+      /** False when any section hit max-wait or returned zero cards. */
+      fullyLoaded: boolean;
+    }
   | { kind: "missing" }
   | { kind: "stop"; status: 403 | 429 }
   | { kind: "error"; message: string };
@@ -42,6 +60,7 @@ export type StorePageAd =
 export type StorePromotionAd =
   | { kind: "items"; items: PricedItem[] }
   | { kind: "missing" }
+  | { kind: "unconfirmed"; detail: string }
   | { kind: "stop"; status: 403 | 429 }
   | { kind: "error"; message: string };
 
@@ -50,8 +69,15 @@ export type FlyerListRead =
   | { kind: "stop"; status: 403 | 429 }
   | { kind: "error"; message: string };
 
+export type FlyerItemsRead =
+  | { kind: "items"; items: PricedItem[] }
+  | { kind: "stop"; status: 403 | 429 }
+  | { kind: "error"; message: string };
+
 export type SameAdFetchers = {
   listFlyers: (zipCode: string) => Promise<FlyerListRead>;
+  /** One read per flyer id. The check caches the result and does not call this again for the same id. */
+  readFlyerItems?: (flyerId: string, zipCode: string) => Promise<FlyerItemsRead>;
   readStorePage: (store: SameAdStore, chain: SameAdChain) => Promise<StorePageAd>;
   readStorePromotions: (store: SameAdStore, chain: SameAdChain) => Promise<StorePromotionAd>;
 };
@@ -96,14 +122,28 @@ export async function runSameAdCheck(input: {
   samplePerGroup?: number;
   gapMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** From `same_ad_settings`. Falls back to the proposed default only when a caller omits it. */
+  overlapSamePercent?: number;
+  zipState?: ReadonlyMap<string, string>;
+  /** Store ids that were fully checked last ad week. This week prefers the others. */
+  priorCheckedStoreIds?: ReadonlySet<string>;
+  /**
+   * Store number `resolvePublixStoreForZip(anchorZip)` returned.
+   * That is the store the weekly-ad adapter fetches for the anchor ZIP.
+   */
+  nightlyPublixStoreNumber?: string | null;
 }): Promise<SameAdRunResult> {
   const started = Date.now();
   const gapMs = input.gapMs ?? 0;
   const sleep = input.sleep ?? (async () => {});
   const samplePerGroup = input.samplePerGroup ?? DEFAULT_SAMPLE;
+  const overlapSamePercent = input.overlapSamePercent ?? DEFAULT_SAME_AD_OVERLAP_PERCENT;
+  const zipState = input.zipState ?? new Map<string, string>();
+  const priorCheckedStoreIds = input.priorCheckedStoreIds ?? new Set<string>();
   let requestCount = 0;
   let stoppedStatus: 403 | 429 | null = null;
   const rows: SameAdCheckRow[] = [];
+  const mergesByChain = new Map<string, number>();
 
   const call = async <T>(read: () => Promise<T>): Promise<T | { kind: "stop"; status: 403 | 429 }> => {
     if (stoppedStatus !== null) {
@@ -146,19 +186,32 @@ export async function runSameAdCheck(input: {
       }
       flyerLists.set(zipCode, listed.flyers);
     }
-    rows.push(
-      ...flippRows({
-        chains: flippChains,
+    for (const chain of flippChains) {
+      const built = await flippRows({
+        chain,
         zipCodes: input.zipCodes,
         anchorZip: input.anchorZip,
+        adWeek: input.adWeek,
         flyerLists,
         stopped: stoppedStatus !== null,
-      }),
-    );
+        overlapSamePercent,
+        readItems: async (flyerId, zipCode) => {
+          if (!input.fetchers.readFlyerItems) {
+            return { kind: "error", message: "Flyer items were not read." };
+          }
+          return call(() => input.fetchers.readFlyerItems!(flyerId, zipCode));
+        },
+      });
+      rows.push(...built.rows);
+      mergesByChain.set(chain.chainId, built.contentMerges);
+    }
   }
 
   if (stoppedStatus === null) {
-    const groups = zipGroupsFromTouching(input.zipCodes, input.touchingByZip);
+    const groups = clusterActiveZipCodes({
+      activeZipCodes: input.zipCodes,
+      touchingByActiveZip: input.touchingByZip,
+    });
     for (const chain of input.chains) {
       if (chain.mode !== "store_page" || stoppedStatus !== null) {
         continue;
@@ -168,8 +221,13 @@ export async function runSameAdCheck(input: {
           chain,
           stores: input.stores.filter((store) => store.chainId === chain.chainId),
           groups,
+          zipCodes: input.zipCodes,
+          touchingByZip: input.touchingByZip,
           anchorZip: input.anchorZip,
           samplePerGroup,
+          priorCheckedStoreIds,
+          nightlyPublixStoreNumber: input.nightlyPublixStoreNumber ?? null,
+          overlapSamePercent,
           read: (store) => call(() => input.fetchers.readStorePage(store, chain)),
         })),
       );
@@ -190,6 +248,7 @@ export async function runSameAdCheck(input: {
           chain,
           admitted,
           sampled,
+          overlapSamePercent,
           read: (store) => call(() => input.fetchers.readStorePromotions(store, chain)),
         })),
       );
@@ -197,7 +256,7 @@ export async function runSameAdCheck(input: {
   }
 
   const summary = sameAdMorningLine({
-    clauses: morningClauses(rows),
+    clauses: morningClauses(rows, zipState, mergesByChain),
     stoppedStatus,
   });
   const parkedFlyerLines = parkedLines(rows);
@@ -239,60 +298,111 @@ function flyersForMerchant(
     .sort((left, right) => left.flyerId.localeCompare(right.flyerId));
 }
 
-function flippRows(input: {
-  chains: readonly SameAdChain[];
+async function flippRows(input: {
+  chain: SameAdChain;
   zipCodes: readonly string[];
   anchorZip: string;
+  adWeek: string;
   flyerLists: ReadonlyMap<string, FlippFlyerSummary[] | "error">;
   stopped: boolean;
-}): SameAdCheckRow[] {
-  const rows: SameAdCheckRow[] = [];
-  for (const chain of input.chains) {
-    const merchant = chain.flippMerchantName?.trim() ?? "";
-    const anchorList = input.flyerLists.get(input.anchorZip);
-    const anchorFlyers =
-      !merchant || anchorList === undefined || anchorList === "error"
-        ? []
-        : flyersForMerchant(anchorList, merchant);
-    for (const zipCode of input.zipCodes) {
-      const listed = input.flyerLists.get(zipCode);
-      if (!merchant) {
-        rows.push(flippRow(chain, zipCode, "unconfirmed", null, "No Flipp merchant name on the chain."));
-        continue;
-      }
-      if (listed === undefined) {
-        rows.push(
-          flippRow(
-            chain,
-            zipCode,
-            "unconfirmed",
-            null,
-            input.stopped ? "Check stopped before this ZIP." : "Flyer list was not read.",
-          ),
-        );
-        continue;
-      }
-      if (listed === "error") {
-        rows.push(flippRow(chain, zipCode, "unconfirmed", null, "Flyer list failed."));
-        continue;
-      }
-      const flyers = flyersForMerchant(listed, merchant);
-      const anchorKnown = anchorList !== undefined && anchorList !== "error";
-      const match = anchorKnown
-        ? matchFlyersAgainstAnchor(anchorFlyers, flyers)
-        : flyers.length === 0
-          ? "missing"
-          : "unconfirmed";
-      const key = flyerIdentityKey(flyers);
-      rows.push({
-        ...flippRow(chain, zipCode, match, key === "missing" ? null : key, null),
-        validFrom: flyers[0]?.validFrom ?? null,
-        validThrough: flyers[0]?.validThrough ?? null,
-        hasFlyer: flyers.length > 0,
+  overlapSamePercent: number;
+  readItems: (
+    flyerId: string,
+    zipCode: string,
+  ) => Promise<FlyerItemsRead | { kind: "stop"; status: 403 | 429 }>;
+}): Promise<{ rows: SameAdCheckRow[]; contentMerges: number }> {
+  const merchant = input.chain.flippMerchantName?.trim() ?? "";
+  const flyersByZip = new Map<string, FlyerIdentity[]>();
+  const blocked = new Map<string, { match: SameAdMatch; detail: string }>();
+  for (const zipCode of input.zipCodes) {
+    if (!merchant) {
+      blocked.set(zipCode, { match: "unconfirmed", detail: "No Flipp merchant name on the chain." });
+      continue;
+    }
+    const listed = input.flyerLists.get(zipCode);
+    if (listed === undefined) {
+      blocked.set(zipCode, {
+        match: "unconfirmed",
+        detail: input.stopped ? "Check stopped before this ZIP." : "Flyer list was not read.",
       });
+      continue;
+    }
+    if (listed === "error") {
+      blocked.set(zipCode, { match: "unconfirmed", detail: "Flyer list failed." });
+      continue;
+    }
+    flyersByZip.set(zipCode, flyersForMerchant(listed, merchant));
+  }
+
+  const weekIds = new Set<string>();
+  const zipForFlyer = new Map<string, string>();
+  for (const zipCode of input.zipCodes) {
+    if (blocked.has(zipCode)) {
+      continue;
+    }
+    const flyer = flyerCoveringAdWeek(flyersByZip.get(zipCode) ?? [], input.adWeek);
+    if (!flyer) {
+      continue;
+    }
+    weekIds.add(flyer.flyerId);
+    if (!zipForFlyer.has(flyer.flyerId)) {
+      zipForFlyer.set(flyer.flyerId, zipCode);
     }
   }
-  return rows;
+
+  const itemsByFlyerId = new Map<string, PricedItem[]>();
+  const failedFlyerIds = new Set<string>();
+  if (weekIds.size > 1) {
+    for (const flyerId of [...weekIds].sort((left, right) => left.localeCompare(right))) {
+      const read = await input.readItems(flyerId, zipForFlyer.get(flyerId) ?? input.anchorZip);
+      if (read.kind === "stop") {
+        for (const pendingId of weekIds) {
+          if (!itemsByFlyerId.has(pendingId)) {
+            failedFlyerIds.add(pendingId);
+          }
+        }
+        break;
+      }
+      if (read.kind === "error") {
+        failedFlyerIds.add(flyerId);
+        continue;
+      }
+      itemsByFlyerId.set(flyerId, read.items);
+    }
+  }
+
+  const compared = compareFlyersForAdWeek({
+    adWeek: input.adWeek,
+    anchorZip: input.anchorZip,
+    zipCodes: input.zipCodes.filter((zipCode) => !blocked.has(zipCode)),
+    flyersByZip,
+    itemsByFlyerId,
+    failedFlyerIds,
+    overlapSamePercent: input.overlapSamePercent,
+  });
+  const comparedByZip = new Map(compared.rows.map((row) => [row.zipCode, row]));
+  const rows: SameAdCheckRow[] = [];
+  for (const zipCode of input.zipCodes) {
+    const block = blocked.get(zipCode);
+    if (block) {
+      rows.push(flippRow(input.chain, zipCode, block.match, null, block.detail));
+      continue;
+    }
+    const row = comparedByZip.get(zipCode);
+    if (!row) {
+      rows.push(flippRow(input.chain, zipCode, "unconfirmed", null, "Flyer list was not read."));
+      continue;
+    }
+    rows.push({
+      ...flippRow(input.chain, zipCode, row.match, row.flyerKey, row.detail),
+      groupKey: row.groupKey,
+      validFrom: row.flyer?.validFrom ?? null,
+      validThrough: row.flyer?.validThrough ?? null,
+      overlapPercent: row.overlapPercent,
+      hasFlyer: row.flyer !== null,
+    });
+  }
+  return { rows, contentMerges: compared.contentMerges };
 }
 
 function flippRow(
@@ -324,30 +434,105 @@ async function storePageRows(input: {
   chain: SameAdChain;
   stores: readonly SameAdStore[];
   groups: readonly (readonly string[])[];
+  zipCodes: readonly string[];
+  touchingByZip: ReadonlyMap<string, readonly string[]>;
   anchorZip: string;
   samplePerGroup: number;
+  priorCheckedStoreIds: ReadonlySet<string>;
+  nightlyPublixStoreNumber: string | null;
+  overlapSamePercent: number;
   read: (store: SameAdStore) => Promise<StorePageAd | { kind: "stop"; status: 403 | 429 }>;
 }): Promise<SameAdCheckRow[]> {
-  const sampled = sampleStoresPerGroup(input.groups, input.stores, input.samplePerGroup);
-  const anchorId = referenceStoreId(sampled, input.anchorZip);
+  const cluster = flyerZipClusterMemberSet({
+    flyerZipCode: input.anchorZip,
+    activeZipCodes: input.zipCodes,
+    touchingByActiveZip: input.touchingByZip,
+  });
+  const inCluster = input.stores.filter((store) => cluster.has(store.zipCode));
+  const numbered = matchStoreByNumber(inCluster, input.nightlyPublixStoreNumber);
+  let anchor: SameAdStore | null = numbered;
+  if (!anchor && input.nightlyPublixStoreNumber && input.chain.weeklyAdAdapter === "publix-weekly-ad") {
+    anchor = {
+      id: `publix-nightly-${input.nightlyPublixStoreNumber}`,
+      chainId: input.chain.chainId,
+      zipCode: input.anchorZip,
+      sourceStoreId: input.nightlyPublixStoreNumber,
+    };
+  }
+  if (!anchor && !input.nightlyPublixStoreNumber && inCluster.length > 0) {
+    const primary = pickPrimaryWeeklyAdIngestStoreForChain(
+      inCluster.map((store) => ({ id: store.id, name: store.id, chain: "publix" })),
+    );
+    anchor = inCluster.find((store) => store.id === primary.id) ?? null;
+  }
+
+  const universe = anchor && !input.stores.some((store) => store.id === anchor.id)
+    ? [anchor, ...input.stores]
+    : [...input.stores];
+  const picked: SameAdStore[] = [];
+  const skipped: SameAdStore[] = [];
+  const seen = new Set<string>();
+  for (const group of input.groups) {
+    const members = new Set(group);
+    const inGroup = universe.filter((store) => members.has(store.zipCode) && !seen.has(store.id));
+    const rotation = rotateStoresForSample(
+      inGroup,
+      input.samplePerGroup,
+      input.priorCheckedStoreIds,
+      anchor && members.has(anchor.zipCode) ? anchor.id : null,
+    );
+    for (const store of rotation.picked) {
+      seen.add(store.id);
+      picked.push(store);
+    }
+    for (const store of rotation.skipped) {
+      seen.add(store.id);
+      skipped.push(store);
+    }
+  }
+  for (const store of universe) {
+    if (!seen.has(store.id)) {
+      skipped.push(store);
+    }
+  }
+
   const reads = new Map<string, Exclude<StorePageAd, { kind: "stop" }>>();
-  for (const store of sampled) {
+  for (const store of picked) {
     const read = await input.read(store);
     if (read.kind === "stop") {
       break;
     }
     reads.set(store.id, read);
   }
-  const anchorRead = anchorId ? reads.get(anchorId) : undefined;
-  const anchorKey =
-    anchorRead?.kind === "ad" ? anchorRead.identity : null;
+
+  const anchorRead = anchor ? reads.get(anchor.id) : undefined;
+  const anchorIncomplete = anchorRead?.kind === "ad" && anchorRead.fullyLoaded === false;
+  const anchorItems = anchorRead?.kind === "ad" && anchorRead.fullyLoaded ? anchorRead.items : null;
+  const comparable = new Map<string, PricedItem[]>();
+  if (anchor && anchorItems) {
+    comparable.set(anchor.id, anchorItems);
+  }
+  for (const store of picked) {
+    if (store.id === anchor?.id) {
+      continue;
+    }
+    const read = reads.get(store.id);
+    if (read?.kind === "ad" && read.fullyLoaded && !anchorIncomplete) {
+      comparable.set(store.id, read.items);
+    }
+  }
+  const canonical = canonicalIdsByOverlap({
+    ids: [...comparable.keys()],
+    itemsById: comparable,
+    overlapSamePercent: input.overlapSamePercent,
+    preferredId: anchor?.id ?? null,
+  });
+
   const rows: SameAdCheckRow[] = [];
-  const sampledIds = new Set(sampled.map((store) => store.id));
-  for (const store of input.stores) {
-    if (!sampledIds.has(store.id)) {
-      rows.push(
-        pageRow(input.chain, store, "unconfirmed", null, null, "Not in this week's sample."),
-      );
+  const skippedIds = new Set(skipped.map((store) => store.id));
+  for (const store of universe) {
+    if (skippedIds.has(store.id)) {
+      rows.push(pageRow(input.chain, store, "unconfirmed", null, null, SKIPPED_THIS_WEEK));
       continue;
     }
     const read = reads.get(store.id);
@@ -359,24 +544,55 @@ async function storePageRows(input: {
       rows.push(pageRow(input.chain, store, "unconfirmed", null, null, read.message));
       continue;
     }
+    if (read.kind === "ad" && !read.fullyLoaded) {
+      rows.push(pageRow(input.chain, store, "unconfirmed", null, null, PAGE_DID_NOT_FULLY_LOAD));
+      continue;
+    }
     if (read.kind === "missing") {
       rows.push(pageRow(input.chain, store, "missing", null, null, null));
       continue;
     }
-    const match: SameAdMatch =
-      store.id === anchorId
-        ? "same"
-        : anchorKey === null
-          ? "unconfirmed"
-          : read.identity === anchorKey
-            ? "same"
-            : "different";
-    rows.push(
-      pageRow(input.chain, store, match, read.identity, {
-        validFrom: read.validFrom,
-        validThrough: read.validThrough,
-      }, null),
-    );
+    if (read.kind !== "ad") {
+      rows.push(pageRow(input.chain, store, "unconfirmed", null, null, "Page was not read."));
+      continue;
+    }
+    if (anchorIncomplete && store.id !== anchor?.id) {
+      rows.push(pageRow(input.chain, store, "unconfirmed", null, null, ANCHOR_PAGE_DID_NOT_FULLY_LOAD));
+      continue;
+    }
+    if (!anchor) {
+      rows.push(
+        pageRow(
+          input.chain,
+          store,
+          "unconfirmed",
+          null,
+          { validFrom: read.validFrom, validThrough: read.validThrough },
+          "No anchor store in the anchor cluster.",
+        ),
+      );
+      continue;
+    }
+    const validity = { validFrom: read.validFrom, validThrough: read.validThrough };
+    if (store.id === anchor.id) {
+      rows.push(pageRow(input.chain, store, "same", contentGroupKey(anchor.id), validity, null, null));
+      continue;
+    }
+    if (!anchorItems) {
+      rows.push(pageRow(input.chain, store, "unconfirmed", null, validity, "Anchor page had no items.", null));
+      continue;
+    }
+    const overlap = promotionOverlapPercent(anchorItems, read.items);
+    const groupKey = contentGroupKey(canonical.get(store.id) ?? store.id);
+    if (overlap === null) {
+      rows.push(pageRow(input.chain, store, "missing", null, validity, null, null));
+      continue;
+    }
+    if (overlap >= input.overlapSamePercent) {
+      rows.push(pageRow(input.chain, store, "same", groupKey, validity, overlapDetail(overlap), overlap));
+      continue;
+    }
+    rows.push(pageRow(input.chain, store, "different", groupKey, validity, overlapDetail(overlap), overlap));
   }
   return rows;
 }
@@ -388,6 +604,7 @@ function pageRow(
   groupKey: string | null,
   validity: { validFrom: string | null; validThrough: string | null } | null,
   detail: string | null,
+  overlapPercent: number | null = null,
 ): SameAdCheckRow {
   return {
     chainId: chain.chainId,
@@ -397,10 +614,10 @@ function pageRow(
     storeId: store.id,
     match,
     groupKey,
-    flyerKey: groupKey,
+    flyerKey: null,
     validFrom: validity?.validFrom ?? null,
     validThrough: validity?.validThrough ?? null,
-    overlapPercent: null,
+    overlapPercent,
     detail,
     shopperRanked: chain.shopperRanked,
     hasFlyer: match === "same" || match === "different",
@@ -411,9 +628,22 @@ async function promotionRows(input: {
   chain: SameAdChain;
   admitted: readonly SameAdStore[];
   sampled: readonly SameAdStore[];
+  overlapSamePercent: number;
   read: (store: SameAdStore) => Promise<StorePromotionAd | { kind: "stop"; status: 403 | 429 }>;
 }): Promise<SameAdCheckRow[]> {
-  const items = new Map<string, PricedItem[] | "missing" | "error">();
+  if (input.admitted.length === 0) {
+    return [
+      promoRow(
+        input.chain,
+        { id: "", chainId: input.chain.chainId, zipCode: "", sourceStoreId: null },
+        "unconfirmed",
+        null,
+        "No admitted stores to resolve.",
+        null,
+      ),
+    ];
+  }
+  const items = new Map<string, PricedItem[] | "missing" | { error: string }>();
   for (const store of input.sampled) {
     const read = await input.read(store);
     if (read.kind === "stop") {
@@ -423,46 +653,66 @@ async function promotionRows(input: {
       items.set(store.id, read.items);
     } else if (read.kind === "missing") {
       items.set(store.id, "missing");
+    } else if (read.kind === "unconfirmed") {
+      items.set(store.id, { error: read.detail });
     } else {
-      items.set(store.id, "error");
+      items.set(store.id, { error: read.message });
     }
   }
-  const reference = input.sampled.find((store) => Array.isArray(items.get(store.id)));
-  const referenceItems = reference ? (items.get(reference.id) as PricedItem[]) : null;
+  const loaded = new Map<string, PricedItem[]>();
+  for (const [storeId, value] of items) {
+    if (Array.isArray(value) && value.length > 0) {
+      loaded.set(storeId, value);
+    }
+  }
+  const reference = input.sampled.find((store) => loaded.has(store.id));
+  const canonical = canonicalIdsByOverlap({
+    ids: [...loaded.keys()],
+    itemsById: loaded,
+    overlapSamePercent: input.overlapSamePercent,
+    preferredId: reference?.id ?? null,
+  });
   const sampledIds = new Set(input.sampled.map((store) => store.id));
   const rows: SameAdCheckRow[] = [];
   for (const store of input.admitted) {
     if (!sampledIds.has(store.id)) {
-      rows.push(promoRow(input.chain, store, "unconfirmed", null, "Not in this week's sample."));
+      rows.push(promoRow(input.chain, store, "unconfirmed", null, SKIPPED_THIS_WEEK, null));
       continue;
     }
     const read = items.get(store.id);
     if (read === undefined) {
-      rows.push(promoRow(input.chain, store, "unconfirmed", null, "Check stopped before this store."));
+      rows.push(promoRow(input.chain, store, "unconfirmed", null, "Check stopped before this store.", null));
       continue;
     }
-    if (read === "error") {
-      rows.push(promoRow(input.chain, store, "unconfirmed", null, "Promotions could not be read."));
+    if (!Array.isArray(read)) {
+      if (read === "missing") {
+        rows.push(promoRow(input.chain, store, "missing", null, null, null));
+      } else {
+        rows.push(promoRow(input.chain, store, "unconfirmed", null, read.error, null));
+      }
       continue;
     }
-    if (read === "missing" || read.length === 0) {
-      rows.push(promoRow(input.chain, store, "missing", null, null));
+    if (read.length === 0) {
+      rows.push(promoRow(input.chain, store, "missing", null, null, null));
       continue;
     }
-    if (!reference || !referenceItems || store.id === reference.id) {
-      rows.push(promoRow(input.chain, store, "same", 100, null));
+    if (!reference || store.id === reference.id) {
+      rows.push(
+        promoRow(input.chain, store, "same", 100, null, contentGroupKey(canonical.get(store.id) ?? store.id)),
+      );
       continue;
     }
-    const overlap = promotionOverlapPercent(referenceItems, read);
-    rows.push(
-      promoRow(
-        input.chain,
-        store,
-        overlap === null ? "missing" : overlap === 100 ? "same" : "different",
-        overlap,
-        null,
-      ),
-    );
+    const overlap = promotionOverlapPercent(loaded.get(reference.id) ?? [], read);
+    const groupKey = contentGroupKey(canonical.get(store.id) ?? store.id);
+    if (overlap === null) {
+      rows.push(promoRow(input.chain, store, "missing", null, null, null));
+      continue;
+    }
+    if (overlap >= input.overlapSamePercent) {
+      rows.push(promoRow(input.chain, store, "same", overlap, overlapDetail(overlap), groupKey));
+      continue;
+    }
+    rows.push(promoRow(input.chain, store, "different", overlap, overlapDetail(overlap), groupKey));
   }
   return rows;
 }
@@ -473,6 +723,7 @@ function promoRow(
   match: SameAdMatch,
   overlapPercent: number | null,
   detail: string | null,
+  groupKey: string | null,
 ): SameAdCheckRow {
   return {
     chainId: chain.chainId,
@@ -481,7 +732,7 @@ function promoRow(
     zipCode: store.zipCode,
     storeId: store.id,
     match,
-    groupKey: overlapPercent === null ? null : String(overlapPercent),
+    groupKey,
     flyerKey: null,
     validFrom: null,
     validThrough: null,
@@ -492,7 +743,11 @@ function promoRow(
   };
 }
 
-function morningClauses(rows: readonly SameAdCheckRow[]): SameAdMorningClause[] {
+function morningClauses(
+  rows: readonly SameAdCheckRow[],
+  zipState: ReadonlyMap<string, string>,
+  mergesByChain: ReadonlyMap<string, number>,
+): SameAdMorningClause[] {
   const byChain = new Map<string, SameAdCheckRow[]>();
   for (const row of rows) {
     const list = byChain.get(row.chainId) ?? [];
@@ -502,50 +757,33 @@ function morningClauses(rows: readonly SameAdCheckRow[]): SameAdMorningClause[] 
   const clauses: SameAdMorningClause[] = [];
   for (const chainRows of byChain.values()) {
     const first = chainRows[0]!;
-    if (first.mode === "flipp_regional") {
-      const checked = chainRows.filter((row) => row.match !== "unconfirmed");
-      clauses.push({
-        displayName: first.displayName,
-        mode: first.mode,
-        sameCount: checked.filter((row) => row.match === "same").length,
-        checkedCount: checked.length,
-        groupCount: 0,
-        overlapPercent: null,
-        comparedStores: 0,
-      });
-      continue;
+    const zipsByGroup = new Map<string, string[]>();
+    for (const row of chainRows) {
+      if (!row.groupKey || (row.match !== "same" && row.match !== "different")) {
+        continue;
+      }
+      const zipCode = row.zipCode || row.storeId;
+      const list = zipsByGroup.get(row.groupKey) ?? [];
+      if (row.zipCode) {
+        list.push(row.zipCode);
+      } else if (zipCode) {
+        list.push(zipCode);
+      }
+      zipsByGroup.set(row.groupKey, list);
     }
-    if (first.mode === "store_page") {
-      const keys = new Set(
-        chainRows
-          .filter((row) => row.groupKey && (row.match === "same" || row.match === "different"))
-          .map((row) => row.groupKey as string),
-      );
-      clauses.push({
-        displayName: first.displayName,
-        mode: first.mode,
-        sameCount: 0,
-        checkedCount: chainRows.length,
-        groupCount: keys.size,
-        overlapPercent: null,
-        comparedStores: 0,
-      });
-      continue;
-    }
-    const overlaps = chainRows
-      .map((row) => row.overlapPercent)
-      .filter((value): value is number => value !== null);
-    const compared = chainRows.filter(
-      (row) => row.match === "same" || row.match === "different",
-    ).length;
     clauses.push({
       displayName: first.displayName,
       mode: first.mode,
-      sameCount: 0,
-      checkedCount: chainRows.length,
-      groupCount: 0,
-      overlapPercent: overlaps.length === 0 ? null : Math.min(...overlaps),
-      comparedStores: compared,
+      sameCount: chainRows.filter((row) => row.match === "same").length,
+      differentCount: chainRows.filter((row) => row.match === "different").length,
+      missingCount: chainRows.filter((row) => row.match === "missing").length,
+      unconfirmedCount: chainRows.filter((row) => row.match === "unconfirmed").length,
+      groupCount: zipsByGroup.size,
+      groupsByState: countAdGroupsByState({ zipsByGroup, zipState }),
+      contentMerges: mergesByChain.get(first.chainId) ?? 0,
+      skippedStoreIds: chainRows
+        .filter((row) => row.detail === SKIPPED_THIS_WEEK && row.storeId)
+        .map((row) => row.storeId),
     });
   }
   return clauses;
