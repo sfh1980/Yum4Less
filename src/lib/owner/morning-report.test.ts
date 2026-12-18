@@ -714,13 +714,13 @@ describe("morning report", () => {
       chainPrices: [priceChain({ displayName: "Aldi", freshFlyerCount: 4 })],
       adGroupLines: [
         "Aldi: 2 ad groups, 11 of 11 stores priced",
-        "Food Lion: 1 group priced, 1 group waiting for approval (NC)",
+        "Food Lion: 1 ad group, 4 of 4 stores priced; 3 stores waiting for approval (NC)",
       ],
     });
 
     expect(note.body).toContain("Aldi: 2 ad groups, 11 of 11 stores priced");
     expect(note.body).toContain(
-      "Food Lion: 1 group priced, 1 group waiting for approval (NC)",
+      "Food Lion: 1 ad group, 4 of 4 stores priced; 3 stores waiting for approval (NC)",
     );
     expect(note.needsAttention).toBe(false);
   });
