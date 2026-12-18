@@ -203,6 +203,238 @@ describe("weekly-ad groups from the same-ad check", () => {
     ]);
   });
 
+  it("prices Virginia stores when Charlotte shares their ad and is not approved", async () => {
+    const evidenceWeek = "2026-12-16";
+    const evidenceAt = "2026-12-17T12:00:00.000Z";
+    const vaZips = [ANCHOR_ZIP, "23111", "23220"] as const;
+    const chains = [
+      ["aldi", "content:aldi-same"],
+      ["dollar-general", "content:dg-same"],
+      ["food-lion", "content:fl-same"],
+    ] as const;
+    const stores: AdGroupStore[] = [];
+    const savedRows: SavedAdGroupRow[] = [];
+    for (const [chain, groupKey] of chains) {
+      for (const zipCode of vaZips) {
+        stores.push(store(`${chain}-${zipCode}`, chain, [zipCode]));
+        savedRows.push(
+          row(chain, zipCode, "same", groupKey, {
+            adWeek: evidenceWeek,
+            checkedAt: evidenceAt,
+          }),
+        );
+      }
+      stores.push(store(`${chain}-28269`, chain, ["28269"]));
+      savedRows.push(
+        row(chain, "28269", "same", groupKey, {
+          adWeek: evidenceWeek,
+          checkedAt: evidenceAt,
+        }),
+      );
+    }
+    stores.push(store("aldi-bridge", "aldi", [ANCHOR_ZIP, "28269"]));
+    const shared = {
+      now: new Date(evidenceAt),
+      currentAdWeek: evidenceWeek,
+      pricedZipCodes: new Set<string>(vaZips),
+      stateByZip: new Map([["28269", "NC"]]),
+      stores,
+      savedRows,
+    };
+    const items = plan(shared);
+
+    for (const [chain, groupKey] of chains) {
+      const vaIds = vaZips.map((zipCode) => `${chain}-${zipCode}`);
+      const fetch = fetches(items, chain);
+      expect(fetch).toHaveLength(1);
+      expect(fetch[0]).toMatchObject({
+        groupKey,
+        hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+        zipCode: ANCHOR_ZIP,
+        anchorLabel: ANCHOR_ZIP,
+        newGroup: false,
+        graduated: true,
+        failLoud: true,
+        action: "fetch",
+      });
+      expect(fetch[0]?.zipCode).not.toBe("28269");
+      expect(fetch[0]?.storeIds).toEqual(
+        chain === "aldi" ? [...vaIds, "aldi-bridge"] : vaIds,
+      );
+      expect(fetch[0]?.storeIds).not.toContain(`${chain}-28269`);
+      expect(items.find((item) => item.chain === chain && item.reason === "waiting for approval")).toMatchObject({
+        action: "skip",
+        groupKey: `approval:${groupKey}`,
+        storeIds: [`${chain}-28269`],
+        outsideState: "NC",
+        failLoud: false,
+        kind: "approval",
+      });
+    }
+    expect(
+      shouldFailWeeklyAdIngestExit({
+        results: [{ status: "error", chain: "aldi", failLoud: fetches(items, "aldi")[0]?.failLoud }],
+        syncSummaries: [],
+      }),
+    ).toBe(true);
+
+    const calls: string[] = [];
+    const writes: string[][] = [];
+    await executeWeeklyAdGroupPlan({
+      plan: items,
+      stores: items.flatMap((item) => item.storeIds.map((id) => ({ id, name: id, chain: item.chain }))),
+      ingest: async (item) => {
+        calls.push(`${item.chain}:${item.groupKey}@${item.zipCode}`);
+        return liveResult(item.chain);
+      },
+      syncStores: async (item) => {
+        writes.push(item.storeIds);
+        return item.storeIds.map((storeId) => ({
+          chain: item.chain as "aldi",
+          storeId,
+          syncedCount: 1,
+          skippedCount: 0,
+          failedCount: 0,
+          retrievalMode: "live" as const,
+          message: "synced",
+        }));
+      },
+    });
+    expect(calls).toEqual([
+      "aldi:content:aldi-same@23005",
+      "dollar-general:content:dg-same@23005",
+      "food-lion:content:fl-same@23005",
+    ]);
+    expect(writes.flat()).not.toContain("aldi-28269");
+    expect(writes.flat()).not.toContain("dollar-general-28269");
+    expect(writes.flat()).not.toContain("food-lion-28269");
+    expect(writes[0]).toContain("aldi-23005");
+
+    const approved = plan({
+      ...shared,
+      approvedZipCodes: new Set(["28269"]),
+    });
+    expect(approved.some((item) => item.reason === "waiting for approval")).toBe(false);
+    for (const [chain, groupKey] of chains) {
+      const fetch = fetches(approved, chain);
+      expect(fetch).toHaveLength(1);
+      expect(fetch[0]).toMatchObject({
+        groupKey,
+        hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+        zipCode: ANCHOR_ZIP,
+        anchorLabel: ANCHOR_ZIP,
+        failLoud: true,
+        graduated: true,
+      });
+      expect(fetch[0]?.storeIds).toContain(`${chain}-28269`);
+      expect(fetch[0]?.zipCode).not.toBe("28269");
+    }
+  });
+
+  it("anchors the remaining stores on a priced ZIP when an unapproved ZIP sorts first", () => {
+    const items = plan({
+      stateByZip: new Map([["10001", "NY"]]),
+      stores: [
+        store("aldi-23220", "aldi", ["23220"]),
+        store("aldi-10001", "aldi", ["10001"]),
+      ],
+      savedRows: [
+        row("aldi", "23220", "different", "content:other"),
+        row("aldi", "10001", "same", "content:other"),
+      ],
+    });
+    expect(fetches(items, "aldi")).toEqual([
+      expect.objectContaining({
+        groupKey: "content:other",
+        hashGroupKey: "content:other",
+        zipCode: "23220",
+        anchorLabel: "23220",
+        storeIds: ["aldi-23220"],
+      }),
+    ]);
+    expect(items.find((item) => item.reason === "waiting for approval")).toMatchObject({
+      storeIds: ["aldi-10001"],
+      outsideState: "NY",
+      action: "skip",
+    });
+  });
+
+  it("keeps the adapter store as the anchor when a blocked store shares its page group", () => {
+    const items = plan({
+      nightlyAnchorStoreIdByChain: new Map([["publix", "publix-1588"]]),
+      pricedZipCodes: new Set([ANCHOR_ZIP, "23059"]),
+      stateByZip: new Map([["28269", "NC"]]),
+      stores: [
+        store("publix-1588", "publix", ["23059"]),
+        store("publix-28269", "publix", ["28269"]),
+      ],
+      savedRows: [
+        row("publix", "23059", "same", "content:publix-1588", {
+          mode: "store_page",
+          storeId: "publix-1588",
+        }),
+        row("publix", "28269", "same", "content:publix-1588", {
+          mode: "store_page",
+          storeId: "publix-28269",
+        }),
+      ],
+    });
+    expect(fetches(items, "publix")).toEqual([
+      expect.objectContaining({
+        hashGroupKey: ANCHOR_FLYER_HASH_GROUP,
+        anchorStoreId: "publix-1588",
+        zipCode: ANCHOR_ZIP,
+        storeIds: ["publix-1588"],
+        newGroup: false,
+        graduated: true,
+        failLoud: true,
+      }),
+    ]);
+    expect(items.find((item) => item.reason === "waiting for approval")).toMatchObject({
+      storeIds: ["publix-28269"],
+      outsideState: "NC",
+      action: "skip",
+      failLoud: false,
+    });
+  });
+
+  it("does not keep a store-page group as the anchor after its adapter store is waiting", () => {
+    const items = plan({
+      nightlyAnchorStoreIdByChain: new Map([["publix", "publix-28269"]]),
+      stateByZip: new Map([["28269", "NC"]]),
+      stores: [
+        store("publix-28269", "publix", ["28269"]),
+        store("publix-23005", "publix", [ANCHOR_ZIP]),
+      ],
+      savedRows: [
+        row("publix", "28269", "same", "content:publix-28269", {
+          mode: "store_page",
+          storeId: "publix-28269",
+        }),
+        row("publix", ANCHOR_ZIP, "same", "content:publix-28269", {
+          mode: "store_page",
+          storeId: "publix-23005",
+        }),
+      ],
+    });
+    expect(fetches(items, "publix")).toEqual([
+      expect.objectContaining({
+        groupKey: "content:publix-28269",
+        hashGroupKey: "content:publix-28269",
+        zipCode: ANCHOR_ZIP,
+        storeIds: ["publix-23005"],
+        newGroup: true,
+        failLoud: false,
+      }),
+    ]);
+    expect(fetches(items, "publix")[0]?.zipCode).not.toBe("28269");
+    expect(items.find((item) => item.reason === "waiting for approval")).toMatchObject({
+      storeIds: ["publix-28269"],
+      outsideState: "NC",
+      action: "skip",
+    });
+  });
+
   it("copies the anchor fetch onto an unconfirmed ZIP inside the cluster only", () => {
     const items = plan({
       stores: [
@@ -529,6 +761,31 @@ describe("weekly-ad groups from the same-ad check", () => {
     ).toBe("Aldi: 2 ad groups, 11 of 11 stores priced");
     expect(
       morningAdGroupSentence({
+        displayName: "Aldi",
+        groups: [
+          {
+            groupKey: "content:aldi-same",
+            action: "fetch",
+            reason: null,
+            storeCount: 11,
+            pricedStoreCount: 11,
+            outsideState: null,
+            kind: "content",
+          },
+          {
+            groupKey: "approval:content:aldi-same",
+            action: "skip",
+            reason: "waiting for approval",
+            storeCount: 1,
+            pricedStoreCount: 0,
+            outsideState: "NC",
+            kind: "approval",
+          },
+        ],
+      }),
+    ).toBe("Aldi: 1 ad group, 11 of 11 stores priced; 1 store waiting for approval (NC)");
+    expect(
+      morningAdGroupSentence({
         displayName: "Food Lion",
         groups: [
           {
@@ -541,7 +798,7 @@ describe("weekly-ad groups from the same-ad check", () => {
             kind: "content",
           },
           {
-            groupKey: "content:charlotte",
+            groupKey: "approval:content:charlotte",
             action: "skip",
             reason: "waiting for approval",
             storeCount: 3,
@@ -551,7 +808,7 @@ describe("weekly-ad groups from the same-ad check", () => {
           },
         ],
       }),
-    ).toBe("Food Lion: 1 group priced, 1 group waiting for approval (NC)");
+    ).toBe("Food Lion: 1 ad group, 4 of 4 stores priced; 3 stores waiting for approval (NC)");
   });
 });
 

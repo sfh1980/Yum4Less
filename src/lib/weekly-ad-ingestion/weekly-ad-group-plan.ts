@@ -3,7 +3,11 @@
  * The group the chain already fetches keeps the hash key `anchor`, so rows
  * saved before group keys still match. For a ZIP flyer that group contains
  * the flyer ZIP. For a store page it contains the store the adapter already
- * resolves. No ZIP, state, or chain is named here.
+ * resolves. A store whose admitting ZIPs are all outside the priced set and
+ * not approved is reported as waiting and does not hold the rest of its
+ * group. The group waits as a whole only when no priced or approved store
+ * remains. The anchor is chosen from the stores that remain, and never from
+ * a ZIP that is waiting. No ZIP, state, or chain is named here.
  */
 
 export const ANCHOR_FLYER_HASH_GROUP = "anchor";
@@ -208,16 +212,54 @@ export function planAdGroupFetches(input: PlanAdGroupFetchesInput): PlannedAdGro
       : "";
 
     for (const [groupKey, groupStores] of members) {
-      const zips = groupZipCodes(groupKey, groupStores, usable ? rows : []);
+      const blockedStores: AdGroupStore[] = [];
+      const fetchableStores: AdGroupStore[] = [];
+      for (const store of groupStores) {
+        if (storeWaitingForApproval(store, input.pricedZipCodes, input.approvedZipCodes)) {
+          blockedStores.push(store);
+        } else {
+          fetchableStores.push(store);
+        }
+      }
+      if (blockedStores.length > 0) {
+        const blockedZips = [
+          ...new Set(blockedStores.flatMap((store) => [...store.admittingZipCodes])),
+        ];
+        parkedAndSkips.push(
+          approvalItem({
+            chain,
+            groupKey: fetchableStores.length > 0 ? `approval:${groupKey}` : groupKey,
+            stores: blockedStores,
+            outsideState: firstState(
+              blockedZips.filter(
+                (zipCode) =>
+                  !input.pricedZipCodes.has(zipCode) && !input.approvedZipCodes.has(zipCode),
+              ),
+              input.stateByZip,
+            ),
+          }),
+        );
+      }
+      if (fetchableStores.length === 0) {
+        continue;
+      }
+
+      const zips = eligibleZipCodes(
+        groupKey,
+        fetchableStores,
+        usable ? rows : [],
+        input.pricedZipCodes,
+        input.approvedZipCodes,
+      );
       const outside = zips.filter((zipCode) => !input.pricedZipCodes.has(zipCode));
-      const blocked = outside.filter((zipCode) => !input.approvedZipCodes.has(zipCode));
       const containsNightlyStore =
         nightlyStoreId !== "" &&
         groupContainsNightlyStore({
           groupKey,
-          stores: groupStores,
+          stores: fetchableStores,
           rows: usable ? rows : [],
           storeId: nightlyStoreId,
+          removedStoreIds: new Set(blockedStores.map((store) => store.id)),
         });
       const containsAnchorZip = zips.includes(input.anchorZip);
       const existingAnchor = storeMode
@@ -225,47 +267,38 @@ export function planAdGroupFetches(input: PlanAdGroupFetchesInput): PlannedAdGro
           ? containsNightlyStore
           : containsAnchorZip
         : containsAnchorZip;
-      const anchor = existingAnchor && storeMode
-        ? anchorForExistingStoreGroup({
-            anchorZip: input.anchorZip,
-            nightlyStoreId,
-            stores: groupStores,
-            fallback: chooseAnchor({
+      const anchor =
+        existingAnchor && storeMode
+          ? anchorForExistingStoreGroup({
+              anchorZip: input.anchorZip,
+              nightlyStoreId,
+              stores: fetchableStores,
+              fallback: chooseAnchor({
+                anchorZip: input.anchorZip,
+                groupKey,
+                stores: fetchableStores,
+                zips,
+                storeMode,
+              }),
+            })
+          : chooseAnchor({
               anchorZip: input.anchorZip,
               groupKey,
-              stores: groupStores,
+              stores: fetchableStores,
               zips,
               storeMode,
-            }),
-          })
-        : chooseAnchor({
-            anchorZip: input.anchorZip,
-            groupKey,
-            stores: groupStores,
-            zips,
-            storeMode,
-          });
-      const hashGroupKey = existingAnchor ? ANCHOR_FLYER_HASH_GROUP : groupKey;
-      const item = contentItem({
-        chain,
-        groupKey,
-        hashGroupKey,
-        anchor,
-        storeIds: groupStores.map((store) => store.id),
-        input,
-        outsideState: firstState(outside, input.stateByZip),
-      });
-      if (blocked.length > 0) {
-        parkedAndSkips.push({
-          ...item,
-          action: "skip",
-          reason: "waiting for approval",
-          kind: "approval",
-          failLoud: false,
-        });
-        continue;
-      }
-      fetchCandidates.push(item);
+            });
+      fetchCandidates.push(
+        contentItem({
+          chain,
+          groupKey,
+          hashGroupKey: existingAnchor ? ANCHOR_FLYER_HASH_GROUP : groupKey,
+          anchor,
+          storeIds: fetchableStores.map((store) => store.id),
+          input,
+          outsideState: firstState(outside, input.stateByZip),
+        }),
+      );
     }
 
     if (unconfirmed.length > 0) {
@@ -340,15 +373,18 @@ export function morningAdGroupSentence(chain: MorningAdGroupFact): string | null
   const waiting = chain.groups.filter((group) => group.reason === "waiting for approval");
   const overCap = chain.groups.filter((group) => group.reason === "not fetched this night");
   const parts: string[] = [];
-  if (waiting.length > 0 && priced.length > 0) {
-    const state = waiting.map((group) => group.outsideState).find((value) => value);
-    const approval = state ? `waiting for approval (${state})` : "waiting for approval";
-    parts.push(`${priced.length} group priced, ${waiting.length} group ${approval}`);
-  } else if (priced.length > 0) {
+  if (priced.length > 0) {
     const stores = priced.reduce((sum, group) => sum + group.storeCount, 0);
     const pricedStores = priced.reduce((sum, group) => sum + group.pricedStoreCount, 0);
     const label = priced.length === 1 ? "1 ad group" : `${priced.length} ad groups`;
     parts.push(`${label}, ${pricedStores} of ${stores} stores priced`);
+  }
+  if (waiting.length > 0 && priced.length > 0) {
+    const waitingStores = waiting.reduce((sum, group) => sum + group.storeCount, 0);
+    const state = waiting.map((group) => group.outsideState).find((value) => value);
+    const approval = state ? `waiting for approval (${state})` : "waiting for approval";
+    const noun = waitingStores === 1 ? "store" : "stores";
+    parts.push(`${waitingStores} ${noun} ${approval}`);
   } else if (waiting.length > 0) {
     const state = waiting.map((group) => group.outsideState).find((value) => value);
     const approval = state ? `waiting for approval (${state})` : "waiting for approval";
@@ -622,7 +658,11 @@ function groupContainsNightlyStore(input: {
   stores: readonly AdGroupStore[];
   rows: readonly SavedAdGroupRow[];
   storeId: string;
+  removedStoreIds?: ReadonlySet<string>;
 }): boolean {
+  if (input.removedStoreIds?.has(input.storeId)) {
+    return false;
+  }
   if (input.stores.some((store) => store.id === input.storeId)) {
     return true;
   }
@@ -649,23 +689,82 @@ function anchorForExistingStoreGroup(input: {
   };
 }
 
-function groupZipCodes(
+function storeWaitingForApproval(
+  store: AdGroupStore,
+  pricedZipCodes: ReadonlySet<string>,
+  approvedZipCodes: ReadonlySet<string>,
+): boolean {
+  if (store.admittingZipCodes.length === 0) {
+    return false;
+  }
+  return store.admittingZipCodes.every(
+    (zipCode) => !pricedZipCodes.has(zipCode) && !approvedZipCodes.has(zipCode),
+  );
+}
+
+function zipMayBeFetched(
+  zipCode: string,
+  pricedZipCodes: ReadonlySet<string>,
+  approvedZipCodes: ReadonlySet<string>,
+): boolean {
+  return pricedZipCodes.has(zipCode) || approvedZipCodes.has(zipCode);
+}
+
+/** Priced or approved ZIPs on the stores that remain, plus matching saved rows. */
+function eligibleZipCodes(
   groupKey: string,
   stores: readonly AdGroupStore[],
   rows: readonly SavedAdGroupRow[],
+  pricedZipCodes: ReadonlySet<string>,
+  approvedZipCodes: ReadonlySet<string>,
 ): string[] {
   const zips = new Set<string>();
   for (const row of rows) {
-    if (row.groupKey === groupKey && row.zipCode) {
+    if (
+      row.groupKey === groupKey &&
+      row.zipCode &&
+      zipMayBeFetched(row.zipCode, pricedZipCodes, approvedZipCodes)
+    ) {
       zips.add(row.zipCode);
     }
   }
   for (const store of stores) {
     for (const zipCode of store.admittingZipCodes) {
-      zips.add(zipCode);
+      if (zipMayBeFetched(zipCode, pricedZipCodes, approvedZipCodes)) {
+        zips.add(zipCode);
+      }
     }
   }
   return [...zips];
+}
+
+function approvalItem(input: {
+  chain: string;
+  groupKey: string;
+  stores: readonly AdGroupStore[];
+  outsideState: string | null;
+}): PlannedAdGroup {
+  const zips = [...new Set(input.stores.flatMap((store) => [...store.admittingZipCodes]))].sort();
+  const zipCode = zips[0] ?? "";
+  const store =
+    input.stores.find((item) => item.admittingZipCodes.includes(zipCode)) ?? input.stores[0];
+  return {
+    chain: input.chain,
+    groupKey: input.groupKey,
+    hashGroupKey: input.groupKey,
+    anchorLabel: zipCode || store?.id || "",
+    zipCode,
+    anchorStoreId: store?.id ?? "",
+    anchorStoreName: store?.name ?? "",
+    storeIds: input.stores.map((item) => item.id),
+    action: "skip",
+    reason: "waiting for approval",
+    newGroup: false,
+    graduated: false,
+    failLoud: false,
+    outsideState: input.outsideState,
+    kind: "approval",
+  };
 }
 
 function chooseAnchor(input: {
@@ -696,10 +795,13 @@ function chooseAnchor(input: {
     orderedStores.find((item) => item.id === fromKey) ??
     orderedStores.find((item) => item.admittingZipCodes.includes(input.anchorZip)) ??
     orderedStores[0];
+  const allowed = (store?.admittingZipCodes ?? []).filter((zip) => input.zips.includes(zip));
   const zipCode =
-    store?.admittingZipCodes.find((zip) => zip === input.anchorZip) ??
-    [...(store?.admittingZipCodes ?? [])].sort()[0] ??
-    input.anchorZip;
+    allowed.find((zip) => zip === input.anchorZip) ??
+    [...allowed].sort()[0] ??
+    (input.zips.includes(input.anchorZip)
+      ? input.anchorZip
+      : [...input.zips].sort()[0] ?? input.anchorZip);
   return {
     label: store?.id ?? zipCode,
     zipCode,
