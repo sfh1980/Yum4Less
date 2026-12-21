@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-21, high audit gate for vite and parse5)
+
+**This slice (branch `fix/audit-high-dev-tooling`, not on yum4less.com):** CI verify on master `959332a` stopped at `npm run audit:high`. `vite` `8.3.4` was critical (`GHSA-p4f5-76q4-ffq7`, range `>=8.3.0 <8.3.7`). `parse5` `8.0.1` was high (`GHSA-wp8c-jm64-5g84`, range `>=7.0.0 <8.1.1`). The vite override is now `8.3.7`. `parse5` is overridden to `8.1.1` because `jsdom` `29.1.1` still asks for `parse5` `^8.0.1`, and `jsdom` `31.1.0` (the first parent that asks for `^8.1.1`) needs Node `^22.22.2` while this machine is Node `22.18.0`. `jsdom` stays `29.1.1`. `vitest` and `@vitest/*` stay `4.1.12`, the newest 4.1 release; the advisory was on `vite`. `@vitejs/plugin-react` stays `6.0.2`. `vite-tsconfig-paths` stays `6.1.1`. `next` stays `15.5.29`. The high-audit script was not changed, and no exception was added. Vitest configs are `.mts` so the native config loader warning is gone. `npm run audit:high` printed `high audit: no high or critical advisories.` `npm audit --omit=dev` reports 1 moderate on `semver` (`GHSA-rfgr-cjwv-66j6`). `npm test` **1736/1736**. Integration **88/88**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-17, an unapproved ZIP does not hold its ad group)
 
 **This slice (branch `fix/ad-group-unapproved-zip`, not on yum4less.com):** On the 2026-12-16 ad week, ZIP 28269 shared Aldi's, Dollar General's, and Food Lion's content group with the Virginia ZIPs. The night then skipped the whole group, so those chains wrote no rows. A store now waits on its own when every ZIP that admits it is outside the priced set and not `owner_price_approved`. The other stores in that group are still fetched. The anchor is chosen from the stores that remain: for a ZIP flyer, the flyer ZIP when it remains, and never a ZIP that is waiting. The group waits as a whole only when no priced or approved store remains. With the approval flag on, the waiting stores are included. The morning line for a split night is `Aldi: 1 ad group, 11 of 11 stores priced; 1 store waiting for approval (NC)`. No migration. No live retailer request. `npm test` **1736/1736**. Integration **88/88**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). E2e was not run. A pass is not more dinners.
@@ -456,6 +460,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-21 — High audit gate: vite 8.3.7 and parse5 8.1.1
+
+**Theme:** Master `959332a` could not publish images. CI verify stopped at `npm run audit:high` on two newly published advisories. The lockfile had not changed since 2026-12-15.
+
+**Shipped:** `overrides.vite` is `8.3.7`, the lowest release outside `GHSA-p4f5-76q4-ffq7`. `overrides.parse5` is `8.1.1`, the lowest release outside `GHSA-wp8c-jm64-5g84`. `jsdom` stays `29.1.1`. `vitest` stays `4.1.12`. `next` stays `15.5.29`. The audit gate script is unchanged. Vitest configs moved from `.ts` to `.mts`.
+
+**Limits:** Branch `fix/audit-high-dev-tooling`. Not on yum4less.com until this pull request is on master and CI publishes. `npm audit --omit=dev` still reports moderate `semver` `GHSA-rfgr-cjwv-66j6`. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm run audit:high` exit 0. `npm audit --omit=dev` exit 1 with 1 moderate. `npm test` **1736/1736** (289 files). `npm run test:integration` **88/88** (29 files) on `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. The first e2e attempt looked for Chromium in the sandbox cache; the retry used the installed browsers.
 
 ### 2026-12-17 — An unapproved ZIP does not hold its ad group
 
@@ -3942,6 +3956,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-21 | **Vite is pinned at 8.3.7, and parse5 is pinned at 8.1.1, so the image can publish.** `vite` `8.3.4` is inside `GHSA-p4f5-76q4-ffq7` (`>=8.3.0 <8.3.7`). `parse5` `8.0.1` is inside `GHSA-wp8c-jm64-5g84` (`>=7.0.0 <8.1.1`). `jsdom` stays `29.1.1` because the parent that asks for `parse5` `^8.1.1` needs Node `^22.22.2`. `next` stays `15.5.29`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the vite `8.3.4` pin in the 2026-10-20 row) |
 | 2026-12-17 | **An unapproved ZIP does not hold its ad group.** A store waits when every ZIP that admits it is outside the priced set and not `owner_price_approved`. The other stores in that group are still fetched. The group waits as a whole only when no priced or approved store remains. The anchor is chosen from the stores that remain. For a ZIP flyer that is the flyer ZIP when it remains, never a waiting ZIP. Whether the group is the anchor group is decided after the waiting stores are removed. The morning line is `Aldi: 1 ad group, 11 of 11 stores priced; 1 store waiting for approval (NC)`. | **Active** (narrows the wait sentence in the 2026-12-15 ad-group row) |
 | 2026-12-15 | **The night prices each verified ad group once.** A saved same-ad result is used when it is for the current ad week or the check is at most 8 days old. Otherwise every ZIP is unconfirmed. Each group is fetched from its own anchor and written only onto that group's admitted stores. Unconfirmed ZIPs inside the priced cluster still receive the anchor copy. Missing is not fetched. A store whose admitting ZIPs are all outside the priced cluster waits until `owner_price_approved` is on. One unapproved ZIP does not hold the group (narrowed 2026-12-17). The column defaults off and is not set for 28269. A store claimed by two groups is skipped. Duplicate and hidden stale stores are not written. Caps in `weekly_ad_fetch_caps` default to 1 new group per night and 10 fetches per chain. A new group is fail-soft until three priced nights (`053`). The anchor group of a ranked chain is already graduated and still fails the night. For a ZIP flyer the anchor group contains the flyer ZIP. For a store page it contains the store the weekly-ad adapter already resolves for that ZIP, so that group uses the `anchor` hash row and does not count as new. Flyer hashes are keyed by chain and group; existing rows are the anchor group. `last_verified_at` is unchanged. Parked chains are not priced. | **Active** (this is the copy half of the 2026-12-08 same-ad row) |
 | 2026-12-15 | **Park Target as map context until a free locator resolves its stores.** `052` sets `rollout_stage` `map_context`, `shopper_ranked` false, `settings_selectable` false, `promotion_blocked` true, and keeps `weekly_ad_eligible` true. `sale_discovery_strategy` stays `retailer_json`, so the same-ad check still compares store promotions. The night does not price Target. Cards use the planning note. A parked store-locator chain that resolves a store again gets one “consider turning it back on” line. Re-promote with a new migration. Do not delete Target rows or stores. | **Active** (supersedes the ranked half of 2026-08-13 and the “Target is not parked” sentence in the 2026-12-08 graduation row) |
@@ -4163,6 +4178,14 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm run audit:high` (vite 8.3.7 and parse5 8.1.1) | 2026-12-21 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm audit --omit=dev` (same slice) | 2026-12-21 | **1 moderate** on `semver` (`GHSA-rfgr-cjwv-66j6`). No high or critical. |
+| `npm test` (same slice) | 2026-12-21 | **1736/1736** pass (289 files). |
+| `npm run typecheck` (same slice) | 2026-12-21 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-21 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-21 | **88/88** pass (29 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-21 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run test:e2e:ci` (same slice) | 2026-12-21 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. The first attempt looked in the sandbox cache and failed to launch. |
 | `npm test` (unapproved ZIP does not hold its group) | 2026-12-17 | **1736/1736** pass (289 files). |
 | `npm run typecheck` (same slice) | 2026-12-17 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-17 | **Pass** (exit 0). |

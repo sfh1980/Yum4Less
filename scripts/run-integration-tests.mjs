@@ -40,7 +40,7 @@ process.env.YUM4LESS_CI_BOOTSTRAP_STORES = "1";
 process.env.DATABASE_URL = resolveIntegrationDatabaseUrl();
 
 const result = spawnNpx(
-  ["vitest", "run", "--config", "vitest.integration.config.ts"],
+  ["vitest", "run", "--config", "vitest.integration.config.mts"],
   {
     stdio: "inherit",
     env: process.env,
