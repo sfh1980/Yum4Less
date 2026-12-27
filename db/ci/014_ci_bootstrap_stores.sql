@@ -42,3 +42,34 @@ on conflict (zip_code) do update set
   status = 'active',
   latitude = coalesce(active_markets.latitude, excluded.latitude),
   longitude = coalesce(active_markets.longitude, excluded.longitude);
+
+-- Tests skip live Census ZCTA fetch. Map-catalog fill treats a missing outline
+-- as a failed ZIP lookup, so CI/integration/e2e need a fixture polygon.
+-- Keep a previously cached outline when one is already present.
+insert into zip_geocode_cache (
+  zip_code, latitude, longitude, city, state, provider, zcta_geojson, zcta_fetched_at
+)
+values
+  (
+    '23111', 37.6085, -77.3739, 'Mechanicsville', 'VA', 'seed',
+    '{"type":"Polygon","coordinates":[[[-77.48,37.54],[-77.31,37.54],[-77.31,37.69],[-77.48,37.69],[-77.48,37.54]]]}'::jsonb,
+    now()
+  ),
+  (
+    '23223', 37.5426, -77.3588, 'Richmond', 'VA', 'seed',
+    '{"type":"Polygon","coordinates":[[[-77.40,37.50],[-77.31,37.50],[-77.31,37.58],[-77.40,37.58],[-77.40,37.50]]]}'::jsonb,
+    now()
+  ),
+  (
+    '23233', 37.6506, -77.6180, 'Richmond', 'VA', 'seed',
+    '{"type":"Polygon","coordinates":[[[-77.66,37.61],[-77.57,37.61],[-77.57,37.69],[-77.66,37.69],[-77.66,37.61]]]}'::jsonb,
+    now()
+  ),
+  (
+    '23075', 37.5458, -77.3278, 'Highland Springs', 'VA', 'seed',
+    '{"type":"Polygon","coordinates":[[[-77.37,37.51],[-77.28,37.51],[-77.28,37.58],[-77.37,37.58],[-77.37,37.51]]]}'::jsonb,
+    now()
+  )
+on conflict (zip_code) do update set
+  zcta_geojson = coalesce(zip_geocode_cache.zcta_geojson, excluded.zcta_geojson),
+  zcta_fetched_at = coalesce(zip_geocode_cache.zcta_fetched_at, excluded.zcta_fetched_at);

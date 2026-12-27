@@ -44,7 +44,7 @@ describe("store catalog sync (integration)", () => {
     );
     await pool.query(`
       insert into stores (
-        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, last_verified_at
+        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'kroger-mechanicsville',
@@ -56,6 +56,7 @@ describe("store catalog sync (integration)", () => {
         -77.329390,
         'yum4less-internal-catalog',
         'kroger-mechanicsville',
+        '23111',
         now()
       )
       on conflict (id) do update set
@@ -64,6 +65,7 @@ describe("store catalog sync (integration)", () => {
         source_name = excluded.source_name,
         source_store_id = excluded.source_store_id,
         name = excluded.name,
+        postal_code = excluded.postal_code,
         last_verified_at = excluded.last_verified_at
     `);
   });
@@ -72,7 +74,7 @@ describe("store catalog sync (integration)", () => {
     const pool = getDbPool();
     await pool.query(`
       insert into stores (
-        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, last_verified_at
+        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'kroger-mechanicsville',
@@ -84,6 +86,7 @@ describe("store catalog sync (integration)", () => {
         -77.329390,
         'yum4less-internal-catalog',
         'kroger-mechanicsville',
+        '23111',
         now()
       )
       on conflict (id) do update set
@@ -92,6 +95,7 @@ describe("store catalog sync (integration)", () => {
         source_name = excluded.source_name,
         source_store_id = excluded.source_store_id,
         name = excluded.name,
+        postal_code = excluded.postal_code,
         last_verified_at = excluded.last_verified_at
     `);
     await clearIngestIdentityAttachments();
@@ -105,7 +109,7 @@ describe("store catalog sync (integration)", () => {
     );
     await pool.query(`
       insert into stores (
-        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, last_verified_at
+        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'aldi-mechanicsville',
@@ -117,11 +121,13 @@ describe("store catalog sync (integration)", () => {
         -77.336853,
         'yum4less-internal-catalog',
         'aldi-mechanicsville',
+        '23111',
         now()
       )
       on conflict (id) do update set
         latitude = excluded.latitude,
         longitude = excluded.longitude,
+        postal_code = excluded.postal_code,
         last_verified_at = now()
     `);
     await resetDbPoolForTests();
@@ -354,7 +360,7 @@ describe("store catalog sync (integration)", () => {
     const pool = getDbPool();
     await pool.query(`
       insert into stores (
-        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, last_verified_at
+        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'aldi-mechanicsville',
@@ -366,6 +372,7 @@ describe("store catalog sync (integration)", () => {
         -77.336853,
         'aldi-weekly-ad-scrape',
         null,
+        '23111',
         now()
       )
       on conflict (id) do update set
@@ -373,6 +380,7 @@ describe("store catalog sync (integration)", () => {
         longitude = excluded.longitude,
         source_name = excluded.source_name,
         source_store_id = excluded.source_store_id,
+        postal_code = excluded.postal_code,
         last_verified_at = now()
     `);
 
@@ -622,7 +630,7 @@ describe("store catalog sync (integration)", () => {
     // can prove prefer-colocate updates the slug instead of inventing aldi-23111.
     await pool.query(`
       insert into stores (
-        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, last_verified_at
+        id, name, kind, city, state, latitude, longitude, source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'aldi-mechanicsville',
@@ -634,6 +642,7 @@ describe("store catalog sync (integration)", () => {
         -77.336900,
         'yum4less-market-catalog',
         null,
+        '23111',
         now()
       )
       on conflict (id) do update set
@@ -641,6 +650,7 @@ describe("store catalog sync (integration)", () => {
         longitude = excluded.longitude,
         source_name = excluded.source_name,
         source_store_id = excluded.source_store_id,
+        postal_code = excluded.postal_code,
         last_verified_at = now()
     `);
 

@@ -57,3 +57,5 @@ Every job above that fetches, prices, counts, or shows a store goes through `dec
 Owner Check of a ZIP that is not active yet still previews pins that belong to the inspected ZIP (postal code, or outline when postal code is missing). That preview does not fetch or price those stores.
 
 Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default).
+
+CI, integration, and e2e skip live Census ZCTA fetch. `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs so map-catalog fill can look up ZIP membership without a live request. A missing outline is still a failed lookup.

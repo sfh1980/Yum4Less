@@ -43,11 +43,11 @@ describe("publix-catalog-sync (integration)", () => {
     await pool.query(`
       insert into stores (
         id, name, kind, city, state, latitude, longitude,
-        source_name, source_store_id, last_verified_at
+        source_name, source_store_id, postal_code, last_verified_at
       )
       values (
         'publix-1626', 'Publix', 'grocery', 'Mechanicsville', 'VA',
-        37.610899, -77.335779, 'yum4less-internal-catalog', '1626', now()
+        37.610899, -77.335779, 'yum4less-internal-catalog', '1626', '23111', now()
       )
       on conflict (id) do update set
         name = excluded.name,
@@ -57,6 +57,7 @@ describe("publix-catalog-sync (integration)", () => {
         longitude = excluded.longitude,
         source_name = excluded.source_name,
         source_store_id = excluded.source_store_id,
+        postal_code = excluded.postal_code,
         last_verified_at = excluded.last_verified_at
     `);
   }

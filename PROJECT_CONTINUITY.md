@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-26, CI fixture ZIP outlines)
+
+**This slice (branch `feat/active-zip-scope`, not on yum4less.com):** GitHub integration on pull request 68 failed because tests skip live Census ZCTA fetch and a fresh CI database has no cached outline. Map-catalog fill then treated every fixture pin as a failed ZIP lookup, so `osmUpserted` was 0. `db/ci/014_ci_bootstrap_stores.sql` now seeds fixture polygons for the bootstrap ZIPs. Catalog-sync tests that delete and restore bootstrap Aldi or Publix rows now write `postal_code` again, so later snapshot reads still see 8 in-scope bootstrap stores. The shared active-ZIP rule is unchanged. Cleanup was not applied. `npm test` **1749/1749**. `npm run test:integration:reset` **89/89**. `npm run test:e2e:ci` **39 passed**, 2 skipped. A pass is not more dinners.
+
 ## Resume (as of 2026-12-26, active-ZIP store scope)
 
 **This slice (branch `feat/active-zip-scope`, not on yum4less.com):** Jobs now act only on a store whose 5-digit `postal_code` is an active `active_markets` ZIP and whose coordinates are finite. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope and logged. `ingest_miles` (often 26) is no longer a store-scope test. It remains a density record and an Owner Check display value. Migration `054` adds nullable `stores.out_of_scope_at`. Hidden rows stay unused until that ZIP is active again. `scripts/out-of-scope-stores.ts` is a dry run unless `--apply` is passed. The morning note prints the out-of-ZIP priced-last-day count and the in-scope 0-row count. The cleanup was not applied on the NAS. `npm test` **1749/1749**. Integration **89/89**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
@@ -464,6 +468,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-26 — CI fixture ZIP outlines for active-ZIP scope
+
+**Theme:** Pull request 68 GitHub integration failed on a fresh database. Tests skip live Census ZCTA fetch, so map-catalog fill had no outline and upserted 0 fixture stores. Catalog-sync tests also restored bootstrap Aldi without `postal_code`, so a later snapshot saw 7 stores.
+
+**Shipped:** `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs. Catalog-sync and Publix catalog-sync restores write `postal_code` again. The shared active-ZIP rule is unchanged.
+
+**Limits:** Branch `feat/active-zip-scope`. Not on yum4less.com. Cleanup was not applied. No live Census or retailer request.
+
+**Evidence:** This session. `npm test` **1749/1749** (292 files). `npm run test:integration:reset` **89/89** (30 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture map-catalog ingest wrote 5 OSM map-context rows.
 
 ### 2026-12-26 — Active-ZIP store scope
 
