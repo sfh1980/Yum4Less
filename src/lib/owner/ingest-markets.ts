@@ -23,10 +23,8 @@ import {
   INGEST_ZCTA_SAFETY_CAP_MILES,
   pickPersistedIngestMiles,
 } from "@/lib/market-density";
-import {
-  classifyAndMilesFromGroceryCount,
-  storePassesIngestFence,
-} from "@/lib/market-ingest-fence";
+import { classifyAndMilesFromGroceryCount } from "@/lib/market-ingest-fence";
+import { zipOutlineContainsPoint } from "@/lib/active-zip-scope";
 import { discoverMapContextStores } from "@/lib/map-context-discovery";
 import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
 import { readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
@@ -125,6 +123,7 @@ async function previewNearbyStores(input: {
     latitude: input.latitude,
     longitude: input.longitude,
     radiusMiles: OWNER_MARKET_PREVIEW_RADIUS_MILES,
+    applyActiveZipScope: false,
   }).catch(() => []);
 
   let osmStores: OwnerMarketPreviewOsmCandidate[] = [];
@@ -211,27 +210,25 @@ async function previewNearbyStores(input: {
   const zcta = await resolveZctaGeometry({ zipCode: input.zipCode });
   if (!zcta.ok) {
     warnings.push(
-      `ZIP outline unavailable (${zcta.error}). Showing pins in the ${ingestMiles} mi circle only.`,
+      `ZIP outline unavailable (${zcta.error}). Check cannot decide which pins belong to this ZIP.`,
     );
   }
 
   const omitted = merged.filter((store) => !isOwnerCheckListedPin(store));
   const checkListed = merged.filter((store) => isOwnerCheckListedPin(store));
-  const fenceInput = {
-    center: { latitude: input.latitude, longitude: input.longitude },
-    fence: {
-      ingestMiles,
-      geometry: zcta.ok ? zcta.geometry : null,
-    },
-  };
 
-  const ingestPins = checkListed.filter((store) =>
-    storePassesIngestFence({
+  const pinBelongsToInspectedZip = (store: CatalogStore): boolean => {
+    const postal = store.postalCode?.trim() ?? "";
+    if (/^\d{5}$/.test(postal)) {
+      return postal === input.zipCode;
+    }
+    return zipOutlineContainsPoint({
       latitude: store.latitude,
       longitude: store.longitude,
-      ...fenceInput,
-    }),
-  );
+      geometry: zcta.ok ? zcta.geometry : null,
+    });
+  };
+  const ingestPins = checkListed.filter((store) => pinBelongsToInspectedZip(store));
   const neighborPins = zcta.ok
     ? checkListed.filter((store) => {
         const miles = getDistanceMiles(
@@ -243,11 +240,7 @@ async function previewNearbyStores(input: {
         if (miles > DENSITY_CLASSIFY_RADIUS_MILES) {
           return false;
         }
-        return !storePassesIngestFence({
-          latitude: store.latitude,
-          longitude: store.longitude,
-          ...fenceInput,
-        });
+        return !pinBelongsToInspectedZip(store);
       })
     : [];
 
@@ -276,13 +269,7 @@ async function previewNearbyStores(input: {
       return {
         ...store,
         group: classifyOwnerAdmissionGroup(store.name),
-        inIngestFence: pin
-          ? storePassesIngestFence({
-              latitude: pin.latitude,
-              longitude: pin.longitude,
-              ...fenceInput,
-            })
-          : inIngestFence,
+        inIngestFence: pin ? pinBelongsToInspectedZip(pin) : inIngestFence,
       };
     });
 

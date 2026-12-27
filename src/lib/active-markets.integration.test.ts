@@ -53,7 +53,7 @@ describe("active_markets and zip_geocode_cache (integration)", () => {
     ]);
 
     const seededHome = await pool.query<{ n: string }>(
-      `select count(*)::text as n from active_markets where zip_code = '23111'`,
+      `select count(*)::text as n from active_markets where zip_code = '23111' and source <> 'bootstrap'`,
     );
     expect(seededHome.rows[0]?.n).toBe("0");
   });

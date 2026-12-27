@@ -11,7 +11,12 @@ import {
   type GroceryMergeChain,
   type GroceryMergeStore,
 } from "@/lib/grocery-file-same-chain-merge";
-import { storePassesIngestFence } from "@/lib/market-ingest-fence";
+import {
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+  logOutOfScopeStore,
+  zipOutlineContainsPoint,
+} from "@/lib/active-zip-scope";
 import type { StoreKind } from "@/lib/market-catalog-types";
 import { OSM_EXTRACT_SOURCE } from "@/lib/osm-grocery-file";
 import {
@@ -29,6 +34,7 @@ export type GroceryFilePlace = {
   longitude: number;
   shopTag: string;
   closed: boolean;
+  postalCode?: string;
 };
 
 export type GroceryFileExistingStore = {
@@ -48,7 +54,8 @@ export type GroceryFileCatalogPlan = {
 };
 
 /**
- * Open grocery-file places that sit inside the ZIP outline and the mile cap.
+ * Open grocery-file places that sit inside the ZIP outline.
+ * Missing outline is a failed ZIP lookup, so the place stays out.
  * The keep rule is the shared grocery rule (bakeries and other single-category
  * shops stay out). Overpass is not involved.
  */
@@ -63,11 +70,10 @@ export function admitGroceryFilePlace(input: {
   if (!shouldKeepGroceryMapPin({ shopTag: input.place.shopTag, name: input.place.name })) {
     return false;
   }
-  return storePassesIngestFence({
+  return zipOutlineContainsPoint({
     latitude: input.place.latitude,
     longitude: input.place.longitude,
-    center: input.center,
-    fence: input.fence,
+    geometry: input.fence.geometry,
   });
 }
 
@@ -197,6 +203,7 @@ type GroceryPlaceRow = {
  * stays the one row. Two grocery-file rows for that building collapse to the node.
  */
 export async function fillActiveZipFromGroceryFile(input: {
+  zipCode: string;
   center: { latitude: number; longitude: number };
   fence: { ingestMiles: number; geometry: GeoJsonGeometry | null };
 }): Promise<{
@@ -265,6 +272,7 @@ export async function fillActiveZipFromGroceryFile(input: {
   ]);
   const chains = groceryMergeChainsFromRegistry(registry);
 
+  const scope = await loadActiveZipScopeSnapshot();
   const places: GroceryFilePlace[] = placeResult.rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -275,6 +283,7 @@ export async function fillActiveZipFromGroceryFile(input: {
     longitude: Number(row.longitude),
     shopTag: row.shop_tag,
     closed: false,
+    postalCode: input.zipCode,
   }));
   const existingStores: GroceryFileExistingStore[] = storeResult.rows.map((row) => ({
     id: row.id,
@@ -292,7 +301,22 @@ export async function fillActiveZipFromGroceryFile(input: {
     fence: input.fence,
     chains,
   });
-  const writes = [...plan.inserts, ...plan.updates];
+  const writes = [...plan.inserts, ...plan.updates].filter((place) => {
+    const decision = decideStoreActiveZipScope(
+      {
+        id: place.id,
+        postalCode: place.postalCode,
+        latitude: place.latitude,
+        longitude: place.longitude,
+      },
+      scope,
+    );
+    if (!decision.inScope) {
+      logOutOfScopeStore("grocery-file", { id: place.id }, decision);
+      return false;
+    }
+    return true;
+  });
   const { upsertCatalogStores } = await import("@/lib/store-catalog-sync");
   const upserted = await upsertCatalogStores(
     writes.map((place) => ({
@@ -305,6 +329,7 @@ export async function fillActiveZipFromGroceryFile(input: {
       longitude: place.longitude,
       sourceName: OSM_EXTRACT_SOURCE,
       sourceStoreId: place.id,
+      postalCode: place.postalCode,
     })),
     { preserveRankedSources: true },
   );

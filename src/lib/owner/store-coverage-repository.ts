@@ -1,3 +1,7 @@
+import {
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+} from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import { RANKED_PRICE_CACHE_TTL_HOURS } from "@/lib/ranked-price-cache-policy";
 import { resolveZctaGeometry } from "@/lib/geo/zcta-boundary";
@@ -185,10 +189,22 @@ export async function loadBuiltStoreCoverageRows(): Promise<{
       `,
     ),
   ]);
+  const scope = await loadActiveZipScopeSnapshot();
   return {
     rows: collapseSamePlaceCoverageRows(
       coverageResult.rows
         .map(mapSourceRow)
+        .filter((store) =>
+          decideStoreActiveZipScope(
+            {
+              id: store.storeId,
+              postalCode: store.postalCode,
+              latitude: store.latitude,
+              longitude: store.longitude,
+            },
+            scope,
+          ).inScope,
+        )
         .map((store) => buildStoreCoverageRow(store, registry)),
     ),
     registry,

@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-26, active-ZIP store scope)
+
+**This slice (branch `feat/active-zip-scope`, not on yum4less.com):** Jobs now act only on a store whose 5-digit `postal_code` is an active `active_markets` ZIP and whose coordinates are finite. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope and logged. `ingest_miles` (often 26) is no longer a store-scope test. It remains a density record and an Owner Check display value. Migration `054` adds nullable `stores.out_of_scope_at`. Hidden rows stay unused until that ZIP is active again. `scripts/out-of-scope-stores.ts` is a dry run unless `--apply` is passed. The morning note prints the out-of-ZIP priced-last-day count and the in-scope 0-row count. The cleanup was not applied on the NAS. `npm test` **1749/1749**. Integration **89/89**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-21, high audit gate for vite and parse5)
 
 **This slice (branch `fix/audit-high-dev-tooling`, not on yum4less.com):** CI verify on master `959332a` stopped at `npm run audit:high`. `vite` `8.3.4` was critical (`GHSA-p4f5-76q4-ffq7`, range `>=8.3.0 <8.3.7`). `parse5` `8.0.1` was high (`GHSA-wp8c-jm64-5g84`, range `>=7.0.0 <8.1.1`). The vite override is now `8.3.7`. `parse5` is overridden to `8.1.1` because `jsdom` `29.1.1` still asks for `parse5` `^8.0.1`, and `jsdom` `31.1.0` (the first parent that asks for `^8.1.1`) needs Node `^22.22.2` while this machine is Node `22.18.0`. `jsdom` stays `29.1.1`. `vitest` and `@vitest/*` stay `4.1.12`, the newest 4.1 release; the advisory was on `vite`. `@vitejs/plugin-react` stays `6.0.2`. `vite-tsconfig-paths` stays `6.1.1`. `next` stays `15.5.29`. The high-audit script was not changed, and no exception was added. Vitest configs are `.mts` so the native config loader warning is gone. `npm run audit:high` printed `high audit: no high or critical advisories.` `npm audit --omit=dev` reports 1 moderate on `semver` (`GHSA-rfgr-cjwv-66j6`). `npm test` **1736/1736**. Integration **88/88**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
@@ -460,6 +464,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-26 — Active-ZIP store scope
+
+**Theme:** Catalog rows existed for Publix and likely Kroger stores whose postal codes are not in `active_markets`. Jobs decided scope with a ZIP fence, a mile circle, or a global read.
+
+**Shipped:** `decideStoreActiveZipScope` is the store-scope rule. Map-catalog, grocery-file fill, Publix locator save, weekly-ad admission, same-ad store load, ranked-price freshness, TheMealDB sale reads, morning counts, owner coverage, and the shopper catalog go through it. Grocery-file and OSM fills look up ZIP membership from the outline, stamp that ZIP, then apply the rule. A missing outline is a failed lookup. `upsertCatalogStores` refuses an out-of-scope write. Migration `054` adds `stores.out_of_scope_at`. Cleanup is dry-run by default. Audit: `docs/audit/active-zip-rule.md`.
+
+**Limits:** Branch `feat/active-zip-scope`. Not on yum4less.com. The NAS dry run was not executed here. `--apply` was not run. Owner Check of a ZIP that is not active yet still previews pins that belong to the inspected ZIP. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1749/1749** (292 files). `npm run test:integration` **89/89** (30 files) on `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. The first e2e attempt looked for Chromium in the sandbox cache; the retry used the installed browsers.
 
 ### 2026-12-21 — High audit gate: vite 8.3.7 and parse5 8.1.1
 
@@ -3956,6 +3970,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-26 | **A store is in scope only when its postal code is an active ZIP.** `decideStoreActiveZipScope` is the only store-scope rule. No radius widening. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope. Hidden rows (`out_of_scope_at`) come back when that ZIP is active. Out-of-scope cleanup hides a reusable chain id and deletes noise. Prices are never moved. `ingest_miles` is not a store-scope test. | **Active** |
 | 2026-12-21 | **Vite is pinned at 8.3.7, and parse5 is pinned at 8.1.1, so the image can publish.** `vite` `8.3.4` is inside `GHSA-p4f5-76q4-ffq7` (`>=8.3.0 <8.3.7`). `parse5` `8.0.1` is inside `GHSA-wp8c-jm64-5g84` (`>=7.0.0 <8.1.1`). `jsdom` stays `29.1.1` because the parent that asks for `parse5` `^8.1.1` needs Node `^22.22.2`. `next` stays `15.5.29`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the vite `8.3.4` pin in the 2026-10-20 row) |
 | 2026-12-17 | **An unapproved ZIP does not hold its ad group.** A store waits when every ZIP that admits it is outside the priced set and not `owner_price_approved`. The other stores in that group are still fetched. The group waits as a whole only when no priced or approved store remains. The anchor is chosen from the stores that remain. For a ZIP flyer that is the flyer ZIP when it remains, never a waiting ZIP. Whether the group is the anchor group is decided after the waiting stores are removed. The morning line is `Aldi: 1 ad group, 11 of 11 stores priced; 1 store waiting for approval (NC)`. | **Active** (narrows the wait sentence in the 2026-12-15 ad-group row) |
 | 2026-12-15 | **The night prices each verified ad group once.** A saved same-ad result is used when it is for the current ad week or the check is at most 8 days old. Otherwise every ZIP is unconfirmed. Each group is fetched from its own anchor and written only onto that group's admitted stores. Unconfirmed ZIPs inside the priced cluster still receive the anchor copy. Missing is not fetched. A store whose admitting ZIPs are all outside the priced cluster waits until `owner_price_approved` is on. One unapproved ZIP does not hold the group (narrowed 2026-12-17). The column defaults off and is not set for 28269. A store claimed by two groups is skipped. Duplicate and hidden stale stores are not written. Caps in `weekly_ad_fetch_caps` default to 1 new group per night and 10 fetches per chain. A new group is fail-soft until three priced nights (`053`). The anchor group of a ranked chain is already graduated and still fails the night. For a ZIP flyer the anchor group contains the flyer ZIP. For a store page it contains the store the weekly-ad adapter already resolves for that ZIP, so that group uses the `anchor` hash row and does not count as new. Flyer hashes are keyed by chain and group; existing rows are the anchor group. `last_verified_at` is unchanged. Parked chains are not priced. | **Active** (this is the copy half of the 2026-12-08 same-ad row) |
@@ -4178,6 +4193,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (active-ZIP store scope) | 2026-12-26 | **1749/1749** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-26 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-26 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-26 | **89/89** pass (30 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-26 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run test:e2e:ci` (same slice) | 2026-12-26 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. The first attempt looked in the sandbox cache and failed to launch. |
+| `npm run audit:high` (same slice) | 2026-12-26 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
 | `npm run audit:high` (vite 8.3.7 and parse5 8.1.1) | 2026-12-21 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
 | `npm audit --omit=dev` (same slice) | 2026-12-21 | **1 moderate** on `semver` (`GHSA-rfgr-cjwv-66j6`). No high or critical. |
 | `npm test` (same slice) | 2026-12-21 | **1736/1736** pass (289 files). |

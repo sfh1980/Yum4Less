@@ -350,6 +350,8 @@ export function migrationEffectPresent(version, db) {
         db.tableExists("weekly_ad_group_graduation") &&
         db.tableExists("weekly_ad_group_runs")
       );
+    case "054":
+      return db.columnExists("stores", "out_of_scope_at");
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave
       // address_line on stores while store_coverage still omits it.

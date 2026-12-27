@@ -14,10 +14,15 @@ import {
 import { osmCatalogStoreStays } from "@/lib/osm-catalog-admission";
 import { listActiveMarketZipCodes, listIngestMarkets } from "@/lib/active-markets";
 import {
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+  zipOutlineContainsPoint,
+} from "@/lib/active-zip-scope";
+import {
   pickPersistedIngestMiles,
   INGEST_ZCTA_SAFETY_CAP_MILES,
 } from "@/lib/market-density";
-import { resolveIngestFenceForZip, storePassesIngestFence } from "@/lib/market-ingest-fence";
+import { resolveIngestFenceForZip } from "@/lib/market-ingest-fence";
 import { readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
 import {
   MIN_WEEKLY_AD_PROMOTION_CONFIDENCE,
@@ -141,10 +146,6 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
       continue;
     }
 
-    const fenceShape = {
-      ingestMiles: radiusMiles,
-      geometry: fence.geometry,
-    };
     const box = boundingBoxForRadiusMiles(center.latitude, center.longitude, radiusMiles);
     const [grocery, storeResult] = await Promise.all([
       readOsmGroceryPlacesNear({
@@ -157,6 +158,7 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
         name: string;
         latitude: string;
         longitude: string;
+        postal_code: string | null;
         source_name: string | null;
         grocery_shop_tag: string | null;
         grocery_place_open: boolean;
@@ -167,6 +169,7 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
             stores.name,
             stores.latitude,
             stores.longitude,
+            stores.postal_code,
             stores.source_name,
             places.shop_tag as grocery_shop_tag,
             (places.id is not null) as grocery_place_open
@@ -181,18 +184,25 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
       ),
     ]);
 
+    const scope = await loadActiveZipScopeSnapshot();
     const storesInBox: StorePin[] = [];
     for (const row of storeResult.rows) {
       const latitude = Number(row.latitude);
       const longitude = Number(row.longitude);
       if (
-        !storePassesIngestFence({
-          latitude,
-          longitude,
-          center,
-          fence: fenceShape,
-        })
+        !decideStoreActiveZipScope(
+          {
+            id: row.id,
+            postalCode: row.postal_code,
+            latitude,
+            longitude,
+          },
+          scope,
+        ).inScope
       ) {
+        continue;
+      }
+      if (row.postal_code?.trim() !== zipCode) {
         continue;
       }
       if (
@@ -212,11 +222,10 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
     const places: GroceryFilePlace[] = [];
     for (const place of grocery.places) {
       if (
-        !storePassesIngestFence({
+        !zipOutlineContainsPoint({
           latitude: place.latitude,
           longitude: place.longitude,
-          center,
-          fence: fenceShape,
+          geometry: fence.geometry,
         })
       ) {
         continue;

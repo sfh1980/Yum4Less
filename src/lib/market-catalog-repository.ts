@@ -6,6 +6,7 @@ import type {
   CatalogRecipeRecord,
   CatalogStore,
 } from "@/lib/market-catalog-types";
+import { loadInScopeCatalogFilter } from "@/lib/active-zip-scope";
 import { osmCatalogStoreStays } from "@/lib/osm-catalog-admission";
 
 // Catalog-only reads: stores, ingredients, recipes, and recipe ingredients.
@@ -23,6 +24,7 @@ const STORE_COLUMNS = `
   stores.source_name,
   stores.source_store_id,
   stores.last_verified_at,
+  stores.out_of_scope_at,
   places.shop_tag as grocery_shop_tag,
   (places.id is not null) as grocery_place_open
 `;
@@ -71,10 +73,19 @@ const RECIPE_INGREDIENTS_SQL = `
 `;
 
 export async function loadCatalogStores(): Promise<CatalogStore[]> {
-  const storesResult = await getDbPool().query<StoreRow>(STORES_SQL);
+  const [storesResult, scope] = await Promise.all([
+    getDbPool().query<StoreRow>(STORES_SQL),
+    loadInScopeCatalogFilter(),
+  ]);
   return storesResult.rows.flatMap((row) => {
     const store = mapStoreRow(row);
-    return store ? [store] : [];
+    if (!store) {
+      return [];
+    }
+    if (row.out_of_scope_at && !scope.keep(store)) {
+      return [];
+    }
+    return scope.keep(store) ? [store] : [];
   });
 }
 
@@ -82,17 +93,23 @@ export async function listCatalogStoresNearLocation(input: {
   latitude: number;
   longitude: number;
   radiusMiles: number;
+  /** Owner Check of a ZIP that is not active yet still needs the pins in that ZIP. */
+  applyActiveZipScope?: boolean;
 }): Promise<CatalogStore[]> {
   const box = boundingBoxForRadiusMiles(
     input.latitude,
     input.longitude,
     input.radiusMiles,
   );
-  const storesResult = await getDbPool().query<StoreRow>(STORES_NEAR_SQL, [
-    box.minLatitude,
-    box.maxLatitude,
-    box.minLongitude,
-    box.maxLongitude,
+  const applyActiveZipScope = input.applyActiveZipScope !== false;
+  const [storesResult, scope] = await Promise.all([
+    getDbPool().query<StoreRow>(STORES_NEAR_SQL, [
+      box.minLatitude,
+      box.maxLatitude,
+      box.minLongitude,
+      box.maxLongitude,
+    ]),
+    applyActiveZipScope ? loadInScopeCatalogFilter() : Promise.resolve(null),
   ]);
 
   return storesResult.rows
@@ -101,6 +118,7 @@ export async function listCatalogStoresNearLocation(input: {
       return store ? [store] : [];
     })
     .filter((store) => Number.isFinite(store.latitude) && Number.isFinite(store.longitude))
+    .filter((store) => (scope ? scope.keep(store) : true))
     .filter(
       (store) =>
         getDistanceMiles(
@@ -229,6 +247,7 @@ type StoreRow = {
   source_name: string | null;
   source_store_id: string | null;
   last_verified_at: Date | null;
+  out_of_scope_at?: Date | string | null;
   grocery_shop_tag?: string | null;
   grocery_place_open?: boolean | null;
 };

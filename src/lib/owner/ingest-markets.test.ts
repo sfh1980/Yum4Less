@@ -99,8 +99,20 @@ describe("owner ingest markets", () => {
   beforeEach(() => {
     listCatalogStoresNearLocation.mockResolvedValue([]);
     resolveZctaGeometry.mockResolvedValue({
-      ok: false,
-      error: "test cache miss",
+      ok: true,
+      source: "cache",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-77.55, 37.45],
+            [-77.35, 37.45],
+            [-77.35, 37.65],
+            [-77.55, 37.65],
+            [-77.55, 37.45],
+          ],
+        ],
+      },
     });
   });
 

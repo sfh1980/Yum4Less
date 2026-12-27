@@ -20,11 +20,19 @@ describe("sale ingredient query freshness gating", () => {
 
   it("uses the shared 24-hour freshness gate so stale weekly-ad rows are excluded", async () => {
     const query = vi.fn().mockImplementation((sql: string) => {
+      if (sql.includes("from active_markets") && !sql.includes("price_observations")) {
+        return Promise.resolve({ rows: [{ zip_code: "23111" }] });
+      }
+      if (sql.includes("update stores")) {
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      }
       if (sql.includes("information_schema.columns")) {
         return Promise.resolve({ rows: [{ present: true }] });
       }
-      expect(sql).toContain("valid_from is null or valid_from <= now()");
-      expect(sql).toContain("coalesce(last_verified_at, observed_at) >= now() - interval '24 hours'");
+      expect(sql).toContain("po.valid_from is null or po.valid_from <= now()");
+      expect(sql).toContain(
+        "coalesce(po.last_verified_at, po.observed_at) >= now() - interval '24 hours'",
+      );
 
       if (sql.includes("join ingredients")) {
         return Promise.resolve({
@@ -43,6 +51,5 @@ describe("sale ingredient query freshness gating", () => {
       { ingredientId: "broccoli", ingredientName: "Broccoli" },
     ]);
     await expect(getSaleIngredientIdsForRanking()).resolves.toEqual(new Set(["broccoli"]));
-    expect(query).toHaveBeenCalledTimes(3);
   });
 });

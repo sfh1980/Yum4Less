@@ -1,6 +1,5 @@
 import { inferStoreChainFromCatalog } from "@/lib/chain-rollout-policy";
 import { getDistanceMiles } from "@/lib/geo-distance";
-import { storePassesIngestFence } from "@/lib/market-ingest-fence";
 import type {
   ChainRegistryRow,
   StoreCoverageRow,
@@ -110,10 +109,7 @@ export function filterStoreCoverageRows(
       }
     }
     if (zipFence) {
-      if (row.latitude === null || row.longitude === null) {
-        return false;
-      }
-      return storeRowPassesZipFence(row, zipFence);
+      return row.postalCode?.trim() === zipFence.zipCode;
     }
     if (locationQuery) {
       const haystack = `${row.city} ${row.state}`.toLowerCase();
@@ -127,24 +123,6 @@ export function filterStoreCoverageRows(
       ? { ...row, zipCode: zipFence.zipCode }
       : row,
   );
-}
-
-function storeRowPassesZipFence(
-  row: Pick<StoreCoverageRow, "latitude" | "longitude">,
-  fence: CoverageZipFence,
-): boolean {
-  if (row.latitude === null || row.longitude === null) {
-    return false;
-  }
-  return storePassesIngestFence({
-    latitude: row.latitude,
-    longitude: row.longitude,
-    center: fence.center,
-    fence: {
-      ingestMiles: fence.radiusMiles,
-      geometry: fence.geometry,
-    },
-  });
 }
 
 export function summarizeStoreCoverage(

@@ -29,6 +29,7 @@ describe("grocery file catalog fill", () => {
     await pool.query(
       `delete from osm_grocery_places where osm_id between 881501 and 881506`,
     );
+    await pool.query(`delete from active_markets where zip_code = '28202'`);
   }
 
   beforeEach(async () => {
@@ -73,9 +74,31 @@ describe("grocery file catalog fill", () => {
   });
 
   it("upserts an open pin inside the fence, skips a bakery and a closed place, and keeps one row for a locator pin", async () => {
+    await getDbPool().query(
+      `
+        insert into active_markets (zip_code, status, source, latitude, longitude)
+        values ('28202', 'active', 'ops', 35.22, -80.84)
+        on conflict (zip_code) do update set status = 'active'
+      `,
+    );
     const filled = await fillActiveZipFromGroceryFile({
+      zipCode: "28202",
       center: CENTER,
-      fence: { ingestMiles: 26, geometry: null },
+      fence: {
+        ingestMiles: 26,
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-80.95, 35.1],
+              [-80.7, 35.1],
+              [-80.7, 35.35],
+              [-80.95, 35.35],
+              [-80.95, 35.1],
+            ],
+          ],
+        },
+      },
     });
 
     expect(filled.inserted).toBe(1);

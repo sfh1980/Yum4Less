@@ -15,14 +15,11 @@ import { rememberIngestZipGeocode } from "@/lib/zip-geocode-cache";
 import { resolveLocationInput } from "@/lib/location-resolution";
 import { getMarketDataSnapshot } from "@/lib/market-repository";
 import { buildWeeklyAdIngestStoreCandidates } from "@/lib/ingest/weekly-ad-ingest-store-selection";
+import { resolveScheduledIngestZipCodes } from "@/lib/store-catalog-sync";
 import {
-  filterCatalogStoresNearLocation,
-  resolveScheduledIngestZipCodes,
-} from "@/lib/store-catalog-sync";
-import {
-  resolveIngestFenceForZip,
-  storePassesIngestFence,
-} from "@/lib/market-ingest-fence";
+  filterStoresInActiveZipScope,
+  loadActiveZipScopeSnapshot,
+} from "@/lib/active-zip-scope";
 import {
   getWeeklyAdIngestionClients,
   isWeeklyAdChain,
@@ -118,9 +115,15 @@ async function main() {
   );
 
   const mergeChains = groceryMergeChainsFromRegistry(await listChainRegistry());
-  const weeklyAdCandidates = buildWeeklyAdIngestStoreCandidates(
-    snapshot.stores,
-    mergeChains,
+  const scope = await loadActiveZipScopeSnapshot();
+  if (!scope.ok) {
+    console.error(`Weekly-ad ingest stopped: ${scope.reason}`);
+    process.exit(1);
+  }
+  const weeklyAdCandidates = filterStoresInActiveZipScope(
+    buildWeeklyAdIngestStoreCandidates(snapshot.stores, mergeChains),
+    scope,
+    "weekly-ad",
   );
 
   const allResults: Awaited<
@@ -156,26 +159,12 @@ async function main() {
       zipCode,
     });
 
-    const fence = await resolveIngestFenceForZip(zipCode);
-    if (fence.zctaWarning) {
-      console.warn(`[ingest-fence:${zipCode}] ${fence.zctaWarning}`);
-    }
-
-    const nearbyStores = filterCatalogStoresNearLocation(
-      weeklyAdCandidates,
-      locationResult.location,
-      fence.ingestMiles,
-    ).filter((store) =>
-      storePassesIngestFence({
-        latitude: store.latitude,
-        longitude: store.longitude,
-        center: locationResult.location,
-        fence,
-      }),
+    const nearbyStores = weeklyAdCandidates.filter(
+      (store) => store.postalCode?.trim() === zipCode,
     );
 
     console.log(
-      `Admitting ${nearbyStores.length} weekly-ad store(s) within ZIP outline (cap ${fence.ingestMiles} mi) of ${zipCode}...`,
+      `Admitting ${nearbyStores.length} weekly-ad store(s) whose postal code is active ZIP ${zipCode}...`,
     );
 
     for (const store of nearbyStores) {

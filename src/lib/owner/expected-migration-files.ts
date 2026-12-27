@@ -58,4 +58,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "051_same_ad_overlap_threshold.sql",
   "052_park_target.sql",
   "053_weekly_ad_group_fetch.sql",
+  "054_store_out_of_scope.sql",
 ] as const;

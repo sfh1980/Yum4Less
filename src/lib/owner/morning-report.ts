@@ -1069,6 +1069,9 @@ export type MorningReportInput = {
   sameAdLines?: readonly string[];
   /** Last night's ad-group outcomes. Informational. Does not set Needs you. */
   adGroupLines?: readonly string[];
+  /** Active-ZIP invariant lines. N > 0 on the outside-ZIP price count sets Needs you. */
+  scopeInvariantLines?: readonly string[];
+  scopeInvariantNeedsYou?: boolean;
 };
 
 export function composeMorningReport(input: MorningReportInput): {
@@ -1186,6 +1189,12 @@ export function composeMorningReport(input: MorningReportInput): {
     }
   }
 
+  for (const line of input.scopeInvariantLines ?? []) {
+    if (line.trim()) {
+      lines.push(line);
+    }
+  }
+
   if (input.groceryFileIsStoreSource) {
     lines.push(GROCERY_FILE_STORE_SOURCE_MESSAGE);
   } else if (input.storeLookupTurnedOff) {
@@ -1206,7 +1215,8 @@ export function composeMorningReport(input: MorningReportInput): {
     recipeImport.needsAttention ||
     input.zipResults.some((row) => row.outcome === "failed") ||
     !input.discordConfigured ||
-    cloudflare?.needsAttention === true;
+    cloudflare?.needsAttention === true ||
+    input.scopeInvariantNeedsYou === true;
 
   lines.push(needsAttention ? "Needs you." : "Nothing needs you.");
   return { body: lines.join("\n"), needsAttention };

@@ -8,7 +8,12 @@
  * still have fresh rows.
  */
 import type { Pool } from "pg";
-import { RANKED_PRICE_CACHE_AGE_SQL_FILTER } from "@/lib/ranked-price-cache-policy";
+import {
+  loadActiveZipScopeSnapshot,
+  restoreStoresWhoseZipBecameActive,
+  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
+} from "@/lib/active-zip-scope";
+import { RANKED_PRICE_CACHE_TTL_HOURS } from "@/lib/ranked-price-cache-policy";
 import { RANKED_PRICE_SOURCE_SQL_FILTER } from "@/lib/price-source-policy";
 
 export type RankedSourceFreshnessRow = {
@@ -57,6 +62,10 @@ export function formatRankedFreshnessLogLines(
 export async function queryRankedPriceFreshness(
   pool: Pool,
 ): Promise<RankedFreshnessReport> {
+  const snapshot = await loadActiveZipScopeSnapshot();
+  if (snapshot.ok) {
+    await restoreStoresWhoseZipBecameActive(snapshot);
+  }
   const result = await pool.query<{
     source_name: string;
     fresh_count: string | number;
@@ -65,18 +74,23 @@ export async function queryRankedPriceFreshness(
   }>(
     `
       select
-        source_name,
+        price_observations.source_name,
         count(*)::int as total_count,
-        count(*) filter (where ${RANKED_PRICE_CACHE_AGE_SQL_FILTER})::int as fresh_count,
+        count(*) filter (
+          where coalesce(price_observations.last_verified_at, price_observations.observed_at)
+            >= now() - interval '${RANKED_PRICE_CACHE_TTL_HOURS} hours'
+        )::int as fresh_count,
         round(
-          extract(epoch from (now() - max(coalesce(last_verified_at, observed_at)))) / 3600,
+          extract(epoch from (now() - max(coalesce(price_observations.last_verified_at, price_observations.observed_at)))) / 3600,
           1
         ) as newest_age_hours
       from price_observations
-      where in_stock = true
-        and (${RANKED_PRICE_SOURCE_SQL_FILTER})
-      group by source_name
-      order by source_name
+      join stores on stores.id = price_observations.store_id
+      where price_observations.in_stock = true
+        and (${RANKED_PRICE_SOURCE_SQL_FILTER.replaceAll("source_name", "price_observations.source_name")})
+        and ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL}
+      group by price_observations.source_name
+      order by price_observations.source_name
     `,
   );
 

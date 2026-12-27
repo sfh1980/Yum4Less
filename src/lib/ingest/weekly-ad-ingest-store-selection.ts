@@ -15,6 +15,7 @@ export type WeeklyAdIngestStoreCandidate = {
   chain: WeeklyAdChain;
   latitude: number;
   longitude: number;
+  postalCode?: string;
 };
 
 /**
@@ -22,24 +23,27 @@ export type WeeklyAdIngestStoreCandidate = {
  * id conventions before display names (locator-backed Publix stores, etc.).
  */
 export function buildWeeklyAdIngestStoreCandidates(
-  stores: Pick<CatalogStore, "id" | "name" | "latitude" | "longitude" | "sourceName">[],
+  stores: Pick<
+    CatalogStore,
+    "id" | "name" | "latitude" | "longitude" | "sourceName" | "postalCode"
+  >[],
   chains?: readonly GroceryMergeChain[],
 ): WeeklyAdIngestStoreCandidate[] {
   const uniqueStores = collapseGroceryFileDuplicateStores(stores, chains);
-  return uniqueStores
-    .map((store) => {
-      const rollout = getProviderRolloutForCatalogStore(store);
-      return {
-        id: store.id,
-        name: store.name,
-        chain: rollout.chain,
-        latitude: store.latitude,
-        longitude: store.longitude,
-      };
-    })
-    .filter(
-      (
-        store,
-      ): store is WeeklyAdIngestStoreCandidate => isWeeklyAdChain(store.chain),
-    );
+  const candidates: WeeklyAdIngestStoreCandidate[] = [];
+  for (const store of uniqueStores) {
+    const rollout = getProviderRolloutForCatalogStore(store);
+    if (!isWeeklyAdChain(rollout.chain)) {
+      continue;
+    }
+    candidates.push({
+      id: store.id,
+      name: store.name,
+      chain: rollout.chain,
+      latitude: store.latitude,
+      longitude: store.longitude,
+      postalCode: store.postalCode,
+    });
+  }
+  return candidates;
 }

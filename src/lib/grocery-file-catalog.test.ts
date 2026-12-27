@@ -74,8 +74,8 @@ function place(overrides: Partial<GroceryFilePlace> & Pick<GroceryFilePlace, "id
   };
 }
 
-describe("grocery file fence admission", () => {
-  it("keeps an open supermarket inside the outline and the mile cap", () => {
+describe("grocery file ZIP outline admission", () => {
+  it("keeps an open supermarket inside the ZIP outline", () => {
     expect(
       admitGroceryFilePlace({
         place: place({ id: "osm-node-1", name: "Food Lion" }),
@@ -85,7 +85,7 @@ describe("grocery file fence admission", () => {
     ).toBe(true);
   });
 
-  it("drops a bakery, a closed place, a pin outside the outline, and a pin outside the mile cap", () => {
+  it("drops a bakery, a closed place, a pin outside the outline, and a pin when the outline is missing", () => {
     expect(
       admitGroceryFilePlace({
         place: place({ id: "osm-node-2", name: "Corner Bakery", shopTag: "bakery" }),

@@ -22,9 +22,20 @@ function mockPool(rows: Array<{
   source_store_id: string | null;
   latitude: string | number | null;
   longitude: string | number | null;
+  postal_code?: string | null;
 }>) {
   return {
-    query: vi.fn().mockResolvedValue({ rows }),
+    query: vi.fn().mockImplementation(async (sql: string) => {
+      if (String(sql).includes("from active_markets")) {
+        return { rows: [{ zip_code: "23111" }] };
+      }
+      return {
+        rows: rows.map((row) => ({
+          postal_code: "23111",
+          ...row,
+        })),
+      };
+    }),
   } as unknown as Pool;
 }
 

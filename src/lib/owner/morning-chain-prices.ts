@@ -1,12 +1,12 @@
 import { inferStoreChainFromCatalog } from "@/lib/chain-rollout-policy";
 import { getDbPool } from "@/lib/db";
 import { queryRankedPriceFreshness } from "@/lib/ingest/ingest-freshness-heartbeat";
-import { resolveLocationInput } from "@/lib/location-resolution";
 import { loadCatalogStores } from "@/lib/market-catalog-repository";
 import {
-  resolveIngestFenceForZip,
-  storePassesIngestFence,
-} from "@/lib/market-ingest-fence";
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
+} from "@/lib/active-zip-scope";
 import type { MorningChainPriceFact } from "@/lib/owner/morning-report";
 import { getRankedPriceSourceKind, RANKED_PRICE_SOURCE_SQL_FILTER } from "@/lib/price-source-policy";
 import {
@@ -15,7 +15,6 @@ import {
   rankedPriceWindowSql,
 } from "@/lib/ranked-price-cache-policy";
 import { logServerError } from "@/lib/server-log";
-import { filterCatalogStoresNearLocation } from "@/lib/store-catalog-sync";
 import { isWeeklyAdChain } from "@/lib/weekly-ad-ingestion/weekly-ad-chain-registry";
 
 export type MorningChainRegistryRow = {
@@ -215,6 +214,11 @@ async function loadShopperPriceCounts(pool: ReturnType<typeof getDbPool>): Promi
       from price_observations
       where in_stock = true
         and (${RANKED_PRICE_SOURCE_SQL_FILTER})
+        and store_id in (
+          select stores.id
+          from stores
+          where ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL}
+        )
       group by source_name
     `,
   );
@@ -329,6 +333,7 @@ async function listAdmittedChains(
   const storesByChain = new Map<string, Set<string>>();
   const catalogStoreCounts = new Map<string, number>();
   const stores = await loadCatalogStores();
+  const scope = await loadActiveZipScopeSnapshot();
   for (const store of stores) {
     const chain = inferStoreChainFromCatalog(store);
     if (!isWeeklyAdChain(chain)) {
@@ -336,34 +341,22 @@ async function listAdmittedChains(
     }
     catalogStoreCounts.set(chain, (catalogStoreCounts.get(chain) ?? 0) + 1);
   }
-  for (const zipCode of activeZipCodes) {
-    const locationResult = await resolveLocationInput({ zipCode });
-    if (!locationResult.ok) {
+  for (const store of stores) {
+    const decision = decideStoreActiveZipScope(store, scope);
+    if (!decision.inScope) {
       continue;
     }
-    const fence = await resolveIngestFenceForZip(zipCode);
-    const nearby = filterCatalogStoresNearLocation(
-      stores,
-      locationResult.location,
-      fence.ingestMiles,
-    ).filter((store) =>
-      storePassesIngestFence({
-        latitude: store.latitude,
-        longitude: store.longitude,
-        center: locationResult.location,
-        fence,
-      }),
-    );
-    for (const store of nearby) {
-      const chain = inferStoreChainFromCatalog(store);
-      if (!isWeeklyAdChain(chain)) {
-        continue;
-      }
-      ids.add(chain);
-      const seen = storesByChain.get(chain) ?? new Set<string>();
-      seen.add(store.id);
-      storesByChain.set(chain, seen);
+    if (store.postalCode && !activeZipCodes.includes(store.postalCode)) {
+      continue;
     }
+    const chain = inferStoreChainFromCatalog(store);
+    if (!isWeeklyAdChain(chain)) {
+      continue;
+    }
+    ids.add(chain);
+    const seen = storesByChain.get(chain) ?? new Set<string>();
+    seen.add(store.id);
+    storesByChain.set(chain, seen);
   }
   const storeCounts = new Map<string, number>();
   for (const [chain, seen] of storesByChain) {

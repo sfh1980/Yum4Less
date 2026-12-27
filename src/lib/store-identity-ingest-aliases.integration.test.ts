@@ -494,6 +494,7 @@ describe("store-identity ingest aliases (Slice 5c integration)", () => {
         state: "VA",
         latitude: 37.61,
         longitude: -77.37,
+        postalCode: "23111",
         sourceName: "openstreetmap-overpass",
         sourceStoreId: IDS.osmNear,
       },

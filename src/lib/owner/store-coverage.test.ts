@@ -185,7 +185,7 @@ describe("filterStoreCoverageRows", () => {
     ).toEqual(["osm-node-7eleven"]);
   });
 
-  it("filters a 5-digit ZIP by map shape so Richmond is not Mechanicsville", () => {
+  it("filters a 5-digit ZIP by postal code so Richmond is not Mechanicsville", () => {
     const squareAroundMechanicsville: GeoJsonPolygon = {
       type: "Polygon",
       coordinates: [
@@ -203,12 +203,23 @@ describe("filterStoreCoverageRows", () => {
         storeId: "kroger-lombardy",
         name: "Kroger",
         city: "Richmond",
+        postalCode: "23220",
         latitude: 37.569,
         longitude: -77.466,
       }),
       registry,
     );
-    const mechanicsville = rows[0]!;
+    const mechanicsville = buildStoreCoverageRow(
+      store({
+        storeId: "kroger-mechanicsville",
+        name: "Kroger",
+        sourceName: "kroger-weekly-ad-scrape",
+        city: "Mechanicsville",
+        postalCode: "23111",
+        freshSaleCount: 8,
+      }),
+      registry,
+    );
     const matched = filterStoreCoverageRows([richmond, mechanicsville], {
       zipFence: {
         zipCode: "23111",

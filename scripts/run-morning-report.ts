@@ -318,6 +318,24 @@ export async function runMorningReport(): Promise<void> {
       throw error;
     }
   }
+  let scopeInvariantLines: string[] = [];
+  let scopeInvariantNeedsYou = false;
+  try {
+    const { loadMorningScopeInvariantFacts, morningScopeInvariantLines } =
+      await import("@/lib/owner/morning-scope-invariants");
+    const facts = await loadMorningScopeInvariantFacts();
+    const invariants = morningScopeInvariantLines(facts);
+    scopeInvariantLines = invariants.lines;
+    scopeInvariantNeedsYou = invariants.needsAttention;
+  } catch (error) {
+    console.error(
+      error instanceof Error ? error.message : "Scope invariant check failed.",
+    );
+    scopeInvariantLines = [
+      "Stores outside active ZIPs with prices fetched in the last day: check failed.",
+    ];
+    scopeInvariantNeedsYou = true;
+  }
   let sameAdLines: string[] = [];
   try {
     const saved = await loadLatestSameAdReport();
@@ -372,6 +390,9 @@ export async function runMorningReport(): Promise<void> {
     ...(cloudflare ? { cloudflare } : {}),
     ...(sameAdLines.length > 0 ? { sameAdLines } : {}),
     ...(adGroupLines.length > 0 ? { adGroupLines } : {}),
+    ...(scopeInvariantLines.length > 0
+      ? { scopeInvariantLines, scopeInvariantNeedsYou }
+      : {}),
   });
 
   const checksReported = outsideChecksAreReported(todayCodeTests, todaySiteCheck);

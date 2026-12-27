@@ -72,6 +72,13 @@ describe("getMarketDataSnapshot", () => {
         if (probe) {
           return Promise.resolve(probe);
         }
+        if (
+          sql.includes("from active_markets") &&
+          !sql.includes("from stores") &&
+          !sql.includes("price_observations")
+        ) {
+          return Promise.resolve({ rows: [{ zip_code: "23111" }] });
+        }
         if (sql.includes("from stores")) {
           return Promise.resolve({
             rows: [
@@ -81,6 +88,7 @@ describe("getMarketDataSnapshot", () => {
                 kind: "grocery",
                 city: "Mechanicsville",
                 state: "VA",
+                postal_code: "23111",
                 latitude: "37.6085",
                 longitude: "-77.3321",
               },
@@ -247,6 +255,13 @@ describe("getMarketPricingContext", () => {
         if (probe) {
           return Promise.resolve(probe);
         }
+        if (
+          sql.includes("from active_markets") &&
+          !sql.includes("from stores") &&
+          !sql.includes("price_observations")
+        ) {
+          return Promise.resolve({ rows: [{ zip_code: "23111" }] });
+        }
         if (sql.includes("from stores")) {
           return Promise.resolve({
             rows: [
@@ -256,6 +271,7 @@ describe("getMarketPricingContext", () => {
                 kind: "grocery",
                 city: "Mechanicsville",
                 state: "VA",
+                postal_code: "23111",
                 latitude: "37.6085",
                 longitude: "-77.3321",
               },

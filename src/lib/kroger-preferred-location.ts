@@ -4,6 +4,10 @@ import { getDistanceMiles } from "@/lib/geo-distance";
 import type { ResolvedSearchLocation } from "@/lib/location-resolution";
 import { isKrogerProviderLocationId } from "@/lib/provider-price-observation-sync";
 import { getProviderRolloutForStore } from "@/lib/provider-rollout";
+import {
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+} from "@/lib/active-zip-scope";
 
 export type KrogerLocationCandidate = {
   name: string;
@@ -17,6 +21,7 @@ type KrogerStoreRow = {
   source_store_id: string | null;
   latitude: string | number | null;
   longitude: string | number | null;
+  postal_code?: string | null;
 };
 
 export function filterKrogerLocationCandidates(rows: KrogerStoreRow[]): KrogerLocationCandidate[] {
@@ -94,9 +99,10 @@ export async function fetchKrogerStoreRowsForLocationResolution(
   pool: Pool,
 ): Promise<KrogerStoreRow[]> {
   const result = await pool.query<KrogerStoreRow>(`
-    select name, source_store_id, latitude, longitude
+    select name, source_store_id, latitude, longitude, postal_code
     from stores
     where source_store_id is not null
+      and out_of_scope_at is null
   `);
 
   return result.rows;
@@ -114,6 +120,19 @@ export async function resolvePreferredKrogerLocationIdForZip(input: {
   } catch {
     return resolveKrogerLocationIdFromEnv();
   }
+
+  const scope = await loadActiveZipScopeSnapshot(pool);
+  rows = rows.filter(
+    (row) =>
+      decideStoreActiveZipScope(
+        {
+          postalCode: row.postal_code,
+          latitude: row.latitude,
+          longitude: row.longitude,
+        },
+        scope,
+      ).inScope,
+  );
 
   const qualifyingRows = rows.filter((row) => {
     if (getProviderRolloutForStore(row.name).chain !== "kroger") {

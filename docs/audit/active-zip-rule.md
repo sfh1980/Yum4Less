@@ -1,0 +1,59 @@
+# Active-ZIP rule audit
+
+Date: 2026-12-26. Branch: `feat/active-zip-scope`.
+
+Owner rule: only act on stores within the active ZIPs. No radius widening.
+
+## How scope was decided before this change
+
+There was no single "store is in an active ZIP" function.
+
+| Helper | File | What it actually decided |
+|---|---|---|
+| `listActiveMarketZipCodes` | `src/lib/active-markets.ts` | Which ZIP codes are `status = 'active'` in `active_markets`. Not a store test. |
+| `resolveScheduledIngestZipCodes` | `src/lib/ingest-zip-codes.ts` | Which ZIPs a night walks. Env overlay wins; otherwise `active_markets`. |
+| `storePassesIngestFence` | `src/lib/market-ingest-fence.ts` | Store coordinates are within `ingest_miles` of the ZIP center **and**, when the Census outline loads, inside that ZCTA. |
+| `resolveIngestFenceForZip` | `src/lib/market-ingest-fence.ts` | Loads `active_markets.ingest_miles` (often 26) and the ZCTA. If the outline is missing, the fence falls back to the mile circle only. |
+
+**`ingest_miles` (26):** a safety cap around the ZIP geocode. Nightly ingest and Owner Check used it with the Census outline. It is **not** "the store's postal code is an active ZIP". A store 5–10 miles from an active ZIP can sit inside 26 miles and still have postal code 23112, 23114, or 23231. Those ZIPs are not in `active_markets`. The 26-mile circle is radius widening. After this change, jobs do not use `ingest_miles` to decide store scope. The column still exists for density records and Owner Check display.
+
+Shared rule now: `decideStoreActiveZipScope` in `src/lib/active-zip-scope.ts`. A store is in scope only when it has a 5-digit `postal_code` that is an active `active_markets` ZIP **and** finite coordinates. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope and logged.
+
+## Jobs and surfaces before the change
+
+| Surface | Rule used | Could it act on a store whose postal code is not an active ZIP? |
+|---|---|---|
+| Map-catalog | Loop active ingest ZIPs; admit pins by ZCTA ∩ `ingest_miles` (`src/lib/store-catalog-sync.ts` ~1392–1453). Publix locator searched the ZIP and did not apply the fence (`src/lib/publix-catalog-sync.ts` ~231–238). | Yes. Fence can include a neighbor-ZIP building. Locator can save a store whose ZIP is the searched ZIP's neighbor. |
+| Grocery-file fill | Same fence (`src/lib/grocery-file-catalog.ts` `admitGroceryFilePlace`). Grocery places have no postal code. | Yes, inside the 26-mile / outline fence. |
+| Provider-sync (Kroger API) | Per ingest ZIP, API radius default 8 mi, OSM 12 mi (`scripts/sync-provider-prices.ts`). No ZCTA. Pricing used the whole catalog snapshot. | Yes. |
+| Weekly-ad fetch and group planning | Fence per active ZIP; `admittingZipCodes` from that fence (`scripts/ingest-weekly-ads.ts` ~159–193). | Pricing skipped stores that never passed any fence. A fence-admitted store with a non-active postal code could still be priced. |
+| Same-ad check | Loaded every chain store with a ZIP or coordinates (`src/lib/same-ad/same-ad-plan.ts`). No active-ZIP store filter. | Yes. Out-of-ZIP Publix rows 1592, 1596, 1694 were in the sample universe and showed up as skipped. |
+| Ranked-price freshness | Global `price_observations` (`src/lib/ingest/ingest-freshness-heartbeat.ts`). No store ZIP. | Yes, any ranked row counted. |
+| TheMealDB from sales | Global weekly-ad sale ingredients (`src/lib/recipe-import/sale-ingredient-query.ts`). | Yes. |
+| Morning note and readiness | Admitted counts used the ingest fence (`src/lib/owner/morning-chain-prices.ts`, `area-readiness-repository.ts`). Fresh totals were global. | Counts could include fence-only stores. Freshness could include out-of-ZIP rows. |
+| `/owner` Markets / Check | Fence with `ingest_miles` + ZCTA (`src/lib/owner/ingest-markets.ts`). Check of a ZIP that is not active yet still lists outline pins so the owner can decide. | Check preview can show pins for a ZIP being inspected. Coverage default listed every `store_coverage` row. |
+| Shopper store list / map / ranking | Shopper search radius only (`src/lib/market-search-service.ts`). Catalog load dropped hidden OSM rows, not out-of-ZIP rows. | Yes. |
+
+## What was wrong
+
+These jobs decided scope their own way, or used radius / outline instead of active ZIP membership:
+
+1. Map-catalog and grocery-file fill (`ingest_miles` + ZCTA).
+2. Publix locator save (no fence).
+3. Provider-sync (API / OSM radius, no postal-code gate).
+4. Weekly-ad admission (`admittingZipCodes` from the fence, not `stores.postal_code`).
+5. Same-ad store load (all catalog chain stores).
+6. Ranked-price freshness and TheMealDB (global price rows).
+7. Morning admitted counts (fence).
+8. Owner Coverage (nationwide unless a ZIP query applied a fence).
+9. Shopper map and ranking (search radius only).
+
+The six Kroger stores with 0 rows (Bellgrade, Breckenridge, Gayton Crossing, Midlothian, Swift Creek, Iron Bridge) match the same pattern as Publix 1592 / 1596 / 1694: catalog rows whose postal codes are outside `active_markets`, never priced by the night. Confirm on the live DB with the dry run; this audit did not query the NAS.
+
+## After this change
+
+Every job above that fetches, prices, counts, or shows a store goes through `decideStoreActiveZipScope` / `loadCatalogStores` (shopper catalog) or the SQL form of that same rule (`STORE_IN_ACTIVE_ZIP_SCOPE_SQL`). Catalog writes go through `upsertCatalogStores`, which refuses an out-of-scope row. Grocery-file and OSM fills look up ZIP membership from the ZIP outline, stamp that ZIP as `postal_code`, then apply the shared rule. A missing outline is a failed lookup, so the pin stays out. `ingest_miles` is no longer a store-scope test.
+
+Owner Check of a ZIP that is not active yet still previews pins that belong to the inspected ZIP (postal code, or outline when postal code is missing). That preview does not fetch or price those stores.
+
+Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default).

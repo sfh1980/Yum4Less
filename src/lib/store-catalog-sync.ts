@@ -35,6 +35,11 @@ import { isKeptGroceryBuilding } from "@/lib/owner/owner-market-admission";
 import { ensureMapOnlyChains } from "@/lib/chain-registry-ensure";
 import { rememberIngestZipGeocode } from "@/lib/zip-geocode-cache";
 import {
+  filterStoresInActiveZipScope,
+  loadActiveZipScopeSnapshot,
+  zipOutlineContainsPoint,
+} from "@/lib/active-zip-scope";
+import {
   findProximityLinkedKrogerStore,
   isApiDerivedKrogerCatalogStoreId,
   KROGER_SAME_STORE_MERGE_PROXIMITY_MILES,
@@ -311,6 +316,7 @@ export function buildAldiCatalogStoreForMarket(input: {
     longitude: input.osmAldiStore.longitude,
     sourceName: ALDI_CATALOG_SOURCE,
     sourceStoreId: buildOsmCatalogStoreId(input.osmAldiStore),
+    ...(storeKey.length === 5 ? { postalCode: storeKey } : {}),
   };
 }
 
@@ -346,6 +352,22 @@ export async function upsertCatalogStores(
     return 0;
   }
 
+  const scope = await loadActiveZipScopeSnapshot();
+  if (!scope.ok) {
+    throw new Error(`Catalog write stopped: ${scope.reason}`);
+  }
+  const inScopeStores = filterStoresInActiveZipScope(
+    stores.map((store) => ({
+      ...store,
+      postalCode: store.postalCode,
+    })),
+    scope,
+    "catalog-write",
+  );
+  if (inScopeStores.length === 0) {
+    return 0;
+  }
+
   try {
     const pool = getDbPool();
     let upserted = 0;
@@ -375,7 +397,7 @@ export async function upsertCatalogStores(
       }),
     );
 
-    for (const store of stores) {
+    for (const store of inScopeStores) {
       const candidate: CollocatedCatalogStoreLike = {
         id: store.id,
         name: store.name,
@@ -1386,7 +1408,7 @@ export async function syncUniversalMapCatalogForZip(input: {
   publixMessage: string;
 }> {
   const { resolveLocationInput } = await import("@/lib/location-resolution");
-  const { resolveIngestFenceForZip, storePassesIngestFence } = await import(
+  const { resolveIngestFenceForZip } = await import(
     "@/lib/market-ingest-fence"
   );
   const fence = await resolveIngestFenceForZip(input.zipCode);
@@ -1421,6 +1443,7 @@ export async function syncUniversalMapCatalogForZip(input: {
   if (groceryFileIsStoreSource) {
     const { fillActiveZipFromGroceryFile } = await import("@/lib/grocery-file-catalog");
     const filled = await fillActiveZipFromGroceryFile({
+      zipCode: input.zipCode,
       center: locationResult.location,
       fence: {
         ingestMiles: radiusMiles,
@@ -1442,21 +1465,18 @@ export async function syncUniversalMapCatalogForZip(input: {
       if (!isKeptGroceryBuilding(store)) {
         return false;
       }
-      return storePassesIngestFence({
+      return zipOutlineContainsPoint({
         latitude: store.latitude,
         longitude: store.longitude,
-        center: locationResult.location,
-        fence: {
-          ingestMiles: radiusMiles,
-          geometry: fence.geometry,
-        },
+        geometry: fence.geometry,
       });
     });
     useFixtureIdentity =
       input.useFixture === true || discovery.source === "fixture";
-    const osmStores = fencedDiscoveryStores.map((store) =>
-      buildOsmCatalogStore(store, { fixture: useFixtureIdentity }),
-    );
+    const osmStores = fencedDiscoveryStores.map((store) => ({
+      ...buildOsmCatalogStore(store, { fixture: useFixtureIdentity }),
+      postalCode: input.zipCode,
+    }));
     if (useFixtureIdentity) {
       const { enforceFixtureOsmCatalogWrites } = await import(
         "@/lib/fixture-ingest-policy"

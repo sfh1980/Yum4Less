@@ -15,6 +15,11 @@ import {
 } from "@/lib/official-store-attach";
 import { CATALOG_COLLOCATED_MERGE_MILES } from "@/lib/catalog-store-colocated-identity";
 import { deleteStoreIdentityAttachmentsForStore } from "@/lib/store-identity-ingest-aliases";
+import {
+  decideStoreActiveZipScope,
+  loadActiveZipScopeSnapshot,
+  logOutOfScopeStore,
+} from "@/lib/active-zip-scope";
 
 export const PUBLIX_STORE_LOCATOR_SOURCE = "publix-store-locator";
 
@@ -233,9 +238,26 @@ export async function syncPublixContextStoresForZip(input: {
       count: 10,
     });
 
+    const scope = await loadActiveZipScopeSnapshot();
     const catalogStores = stores
       .map(buildPublixCatalogStoreFromLocator)
-      .filter((store): store is CatalogStoreRecord => store !== undefined);
+      .filter((store): store is CatalogStoreRecord => store !== undefined)
+      .filter((store) => {
+        const decision = decideStoreActiveZipScope(
+          {
+            id: store.id,
+            postalCode: store.postalCode,
+            latitude: store.latitude,
+            longitude: store.longitude,
+          },
+          scope,
+        );
+        if (!decision.inScope) {
+          logOutOfScopeStore("publix-locator", { id: store.id }, decision);
+          return false;
+        }
+        return true;
+      });
 
     if (catalogStores.length === 0) {
       return {
