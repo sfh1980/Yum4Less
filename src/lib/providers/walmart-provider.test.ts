@@ -71,7 +71,7 @@ describe("createWalmartProviderClient", () => {
     expect(result.message).toContain("has not wired an approved official API path yet");
   });
 
-  it("keeps pricing preview inactive while Walmart stays excluded from ranked pricing", async () => {
+  it("keeps the official pricing preview inactive until an approved API path exists", async () => {
     delete process.env.WALMART_CLIENT_ID;
     delete process.env.WALMART_CLIENT_SECRET;
 

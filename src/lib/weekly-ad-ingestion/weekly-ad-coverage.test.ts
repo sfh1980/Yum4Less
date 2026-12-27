@@ -171,7 +171,7 @@ describe("weekly ad coverage", () => {
     expect(weeklyAdPromotionGatesPass(coverage, "kroger")).toBe(false);
   });
 
-  it("keeps the same Walmart floors, and the parked roster does not promote", () => {
+  it("keeps the same Walmart floors, and a parked roster does not promote", () => {
     const coverage = buildWeeklyAdStoreCoverage({
       storeId: "walmart-rocketts",
       chain: "walmart",
@@ -210,17 +210,17 @@ describe("weekly ad coverage", () => {
     expect(coverage.matchedIngredientCount).toBeGreaterThanOrEqual(
       MIN_WEEKLY_AD_PROMOTION_MATCHES,
     );
-    expect(weeklyAdPromotionGatesPass(coverage, "walmart")).toBe(false);
+    expect(weeklyAdPromotionGatesPass(coverage, "walmart")).toBe(true);
     expect(
       weeklyAdPromotionGatesPass(coverage, "walmart", {
-        shopperRankedChainIds: ["walmart"],
-        settingsSelectableChainIds: ["walmart"],
+        shopperRankedChainIds: [],
+        settingsSelectableChainIds: [],
         weeklyAdEligibleChainIds: ["walmart"],
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it("promotes Aldi, Food Lion, and Lidl when gates pass, and leaves parked Walmart off", () => {
+  it("promotes Aldi, Food Lion, Lidl, and Walmart when gates pass", () => {
     const strongCoverage = {
       storeId: "aldi-mechanicsville",
       chain: "aldi" as const,
@@ -251,7 +251,7 @@ describe("weekly ad coverage", () => {
         { ...strongCoverage, storeId: "walmart-rocketts", chain: "walmart" },
         "walmart",
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("does not promote a strong flyer when the roster does not rank that chain", () => {

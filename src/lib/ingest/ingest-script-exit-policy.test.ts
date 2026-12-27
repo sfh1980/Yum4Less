@@ -10,7 +10,7 @@ describe("isWeeklyAdFailLoudChain", () => {
     expect(isWeeklyAdFailLoudChain(undefined)).toBe(true);
   });
 
-  it("keeps ranked chains fail-loud and treats parked Walmart as fail-soft", () => {
+  it("keeps graduated ranked chains fail-loud and treats ungraduated Walmart as fail-soft", () => {
     expect(isWeeklyAdFailLoudChain("kroger")).toBe(true);
     expect(isWeeklyAdFailLoudChain("aldi")).toBe(true);
     expect(isWeeklyAdFailLoudChain("publix")).toBe(true);
@@ -160,7 +160,7 @@ describe("shouldFailWeeklyAdIngestExit", () => {
     ).toBe(true);
   });
 
-  it("does not fail the night for a parked Walmart error, and still fails when another chain errors", () => {
+  it("does not fail the night for an ungraduated Walmart error, and still fails when another chain errors", () => {
     expect(
       shouldFailWeeklyAdIngestExit({
         results: [

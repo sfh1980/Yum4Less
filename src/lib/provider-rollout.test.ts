@@ -66,8 +66,30 @@ describe("provider rollout", () => {
     expect(store?.rolloutNote).not.toMatch(/^Kroger\b/);
   });
 
-  it("labels parked Walmart with the planning note", () => {
+  it("labels Walmart with shopper-facing estimates copy before promotion passes", () => {
     const rollout = getProviderRolloutForStore("Walmart Supercenter");
+
+    expect(rollout.chain).toBe("walmart");
+    expect(rollout.recommendationEnabled).toBe(false);
+    expect(rollout.note).toContain("saved sale prices");
+    expect(rollout.note).not.toBe(PLANNING_ONLY_ROLLOUT_NOTE);
+  });
+
+  it("labels parked Walmart with the planning note", () => {
+    const parked = {
+      ...FIXTURE_CHAIN_MEMBERSHIP,
+      shopperRankedChainIds: FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds.filter(
+        (chainId) => chainId !== "walmart",
+      ),
+      settingsSelectableChainIds: FIXTURE_CHAIN_MEMBERSHIP.settingsSelectableChainIds.filter(
+        (chainId) => chainId !== "walmart",
+      ),
+    };
+    const rollout = resolveProviderRolloutForStore(
+      "Walmart Supercenter",
+      undefined,
+      parked,
+    );
 
     expect(rollout.chain).toBe("walmart");
     expect(rollout.recommendationEnabled).toBe(false);
@@ -198,11 +220,23 @@ describe("resolveProviderRolloutForStore", () => {
   });
 
   it("keeps parked Walmart on the planning note even when a caller says gates passed", () => {
-    const rollout = resolveProviderRolloutForStore("Walmart Supercenter", {
-      matchedIngredientCount: 6,
-      usesWeeklyAdSource: true,
-      weeklyAdPromotionPassed: true,
-    });
+    const rollout = resolveProviderRolloutForStore(
+      "Walmart Supercenter",
+      {
+        matchedIngredientCount: 6,
+        usesWeeklyAdSource: true,
+        weeklyAdPromotionPassed: true,
+      },
+      {
+        ...FIXTURE_CHAIN_MEMBERSHIP,
+        shopperRankedChainIds: FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds.filter(
+          (chainId) => chainId !== "walmart",
+        ),
+        settingsSelectableChainIds: FIXTURE_CHAIN_MEMBERSHIP.settingsSelectableChainIds.filter(
+          (chainId) => chainId !== "walmart",
+        ),
+      },
+    );
 
     expect(rollout.status).toBe("coming-soon");
     expect(rollout.recommendationEnabled).toBe(false);
@@ -216,14 +250,6 @@ describe("resolveProviderRolloutForStore", () => {
         matchedIngredientCount: 6,
         usesWeeklyAdSource: true,
         weeklyAdPromotionPassed: true,
-      },
-      {
-        ...FIXTURE_CHAIN_MEMBERSHIP,
-        shopperRankedChainIds: [...FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds, "walmart"],
-        settingsSelectableChainIds: [
-          ...FIXTURE_CHAIN_MEMBERSHIP.settingsSelectableChainIds,
-          "walmart",
-        ],
       },
     );
 
@@ -334,7 +360,7 @@ describe("resolveProviderRolloutForStore", () => {
     );
   });
 
-  it("keeps parked Walmart on the planning note in the resolved list", () => {
+  it("enables Walmart weekly-ad-preview when promotion gates pass", () => {
     const rollout = listResolvedProviderRollout({
       weeklyAdPromotionByChain: {
         walmart: {
@@ -346,13 +372,13 @@ describe("resolveProviderRolloutForStore", () => {
     });
 
     expect(rollout.find((entry) => entry.chain === "walmart")?.status).toBe(
-      "coming-soon",
+      "weekly-ad-preview",
     );
     expect(rollout.find((entry) => entry.chain === "walmart")?.recommendationEnabled).toBe(
-      false,
+      true,
     );
-    expect(rollout.find((entry) => entry.chain === "walmart")?.note).toBe(
-      PLANNING_ONLY_ROLLOUT_NOTE,
+    expect(rollout.find((entry) => entry.chain === "walmart")?.note).toContain(
+      "saved sale prices",
     );
   });
 });

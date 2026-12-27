@@ -28,7 +28,7 @@ describe("dollar general dinner eligibility", () => {
     expect(
       isDinnerEligibleForNearbyMarket({
         chain: "dollar-general",
-        nearbyChains: ["walmart", "dollar-general"],
+        nearbyChains: ["target", "dollar-general"],
         membership: FIXTURE_CHAIN_MEMBERSHIP,
       }),
     ).toBe(true);

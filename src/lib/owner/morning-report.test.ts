@@ -656,7 +656,9 @@ describe("morning report", () => {
         priceChain({ displayName: "Aldi", freshFlyerCount: 4 }),
         priceChain({
           displayName: "Walmart",
-          shopperRanked: false,
+          chainId: "walmart",
+          shopperRanked: true,
+          priceGraduated: true,
           freshOfficialCount: 0,
           freshFlyerCount: 12,
           rowsPerStore: 2,
@@ -668,17 +670,17 @@ describe("morning report", () => {
           freshFlyerCount: 3,
         }),
       ],
-      previousRowsPerStore: { Walmart: 40 },
+      previousRowsPerStore: { Walmart: 2 },
     });
 
     expect(note.body).toContain(
       "Example Market has a Flipp ad again — consider turning it back on.",
     );
-    expect(note.body).toContain(
+    expect(note.body).not.toContain(
       "Walmart has a Flipp ad again — consider turning it back on.",
     );
     expect(note.body).not.toContain("Parked (map only)");
-    expect(note.body).toContain("All 1 chain has prices from the last day.");
+    expect(note.body).toContain("All 2 chains have prices from the last day.");
     expect(note.body).not.toContain("down from");
     expect(note.needsAttention).toBe(false);
   });
@@ -723,6 +725,54 @@ describe("morning report", () => {
       "Food Lion: 1 ad group, 4 of 4 stores priced; 3 stores waiting for approval (NC)",
     );
     expect(note.needsAttention).toBe(false);
+  });
+
+  it("shows an active Walmart like the other chains", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      chainPrices: [
+        priceChain({ displayName: "Aldi", freshFlyerCount: 4 }),
+        priceChain({
+          displayName: "Walmart",
+          chainId: "walmart",
+          shopperRanked: true,
+          priceGraduated: false,
+          pricedGoodNights: 0,
+          freshFlyerCount: 8,
+        }),
+      ],
+      adGroupLines: ["Walmart: 1 ad group, 11 of 11 stores priced"],
+    });
+
+    expect(note.body).toContain("Walmart: 1 ad group, 11 of 11 stores priced");
+    expect(note.body).toContain("Walmart: not priced yet (new chain, 0 of 3 good nights)");
+    expect(note.body).not.toContain("consider turning it back on");
+    expect(note.body).not.toContain("Parked (map only): Walmart");
+  });
+
+  it("marks Needs you when a ranked chain has no flyer listed", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      addSkipped: "not-add-day",
+      chainPrices: [
+        priceChain({ displayName: "Aldi", freshFlyerCount: 4 }),
+        priceChain({
+          displayName: "Walmart",
+          chainId: "walmart",
+          shopperRanked: true,
+          priceGraduated: false,
+          pricedGoodNights: 0,
+          freshFlyerCount: 0,
+        }),
+      ],
+      adGroupLines: ["Walmart: no flyer listed (11 stores)"],
+    });
+
+    expect(note.body).toContain("Walmart: no flyer listed (11 stores)");
+    expect(note.body).toContain("Needs you.");
+    expect(note.body).not.toContain("consider turning it back on");
+    expect(note.needsAttention).toBe(true);
   });
 
   it("stays quiet when Kroger's official rows are fresh and the flyer is not", () => {

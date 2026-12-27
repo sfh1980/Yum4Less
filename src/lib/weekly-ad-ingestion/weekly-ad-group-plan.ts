@@ -372,12 +372,23 @@ export function morningAdGroupSentence(chain: MorningAdGroupFact): string | null
   );
   const waiting = chain.groups.filter((group) => group.reason === "waiting for approval");
   const overCap = chain.groups.filter((group) => group.reason === "not fetched this night");
+  const missing = chain.groups.filter(
+    (group) => group.kind === "missing" || group.reason === "missing",
+  );
   const parts: string[] = [];
   if (priced.length > 0) {
     const stores = priced.reduce((sum, group) => sum + group.storeCount, 0);
     const pricedStores = priced.reduce((sum, group) => sum + group.pricedStoreCount, 0);
     const label = priced.length === 1 ? "1 ad group" : `${priced.length} ad groups`;
     parts.push(`${label}, ${pricedStores} of ${stores} stores priced`);
+  }
+  if (missing.length > 0) {
+    const missingStores = missing.reduce((sum, group) => sum + group.storeCount, 0);
+    parts.push(
+      missingStores > 0
+        ? `no flyer listed (${missingStores} ${missingStores === 1 ? "store" : "stores"})`
+        : "no flyer listed",
+    );
   }
   if (waiting.length > 0 && priced.length > 0) {
     const waitingStores = waiting.reduce((sum, group) => sum + group.storeCount, 0);

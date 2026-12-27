@@ -218,6 +218,36 @@ describe("migrationEffectPresent", () => {
       }),
     ).toBe(false);
     expect(
+      migrationEffectPresent("048", {
+        ...db,
+        tableExists: (name) => name === "chain_registry",
+        queryScalar: (sql) =>
+          sql.includes("chain_id = 'walmart'") &&
+          sql.includes("rollout_stage = 'ranked'")
+            ? "1"
+            : "0",
+      }),
+    ).toBe(true);
+    expect(
+      migrationEffectPresent("055", {
+        ...db,
+        tableExists: (name) =>
+          name === "active_zip_scope_settings" ||
+          name === "active_zip_scope_guard_events",
+      }),
+    ).toBe(true);
+    expect(
+      migrationEffectPresent("056", {
+        ...db,
+        tableExists: (name) =>
+          name === "chain_registry" || name === "weekly_ad_group_graduation",
+        queryScalar: (sql) =>
+          sql.includes("chain_id = 'walmart'") || sql.includes("chain = 'walmart'")
+            ? "1"
+            : "0",
+      }),
+    ).toBe(true);
+    expect(
       migrationEffectPresent("031", {
         ...db,
         tableExists: (name) => name === "chain_registry",

@@ -26,6 +26,7 @@ const RANKED = new Set([
   "kroger",
   "lidl",
   "dollar-general",
+  "walmart",
 ]);
 
 function row(
@@ -511,6 +512,55 @@ describe("weekly-ad groups from the same-ad check", () => {
     ]);
   });
 
+  it("includes Walmart in group planning and keeps Charlotte waiting for approval", () => {
+    const items = plan({
+      stores: [
+        store("walmart-23005", "walmart", [ANCHOR_ZIP]),
+        store("walmart-28269", "walmart", ["28269"]),
+      ],
+      savedRows: [
+        row("walmart", ANCHOR_ZIP, "same", "content:walmart-va"),
+        row("walmart", "28269", "same", "content:walmart-va"),
+      ],
+      pricedZipCodes: new Set([ANCHOR_ZIP, "23111"]),
+      stateByZip: new Map([["28269", "NC"]]),
+    });
+    expect(fetches(items, "walmart")).toMatchObject([
+      {
+        action: "fetch",
+        storeIds: ["walmart-23005"],
+      },
+    ]);
+    expect(items.find((item) => item.storeIds.includes("walmart-28269"))).toMatchObject({
+      action: "skip",
+      reason: "waiting for approval",
+      outsideState: "NC",
+    });
+    expect(items.some((item) => item.reason === "parked" && item.chain === "walmart")).toBe(
+      false,
+    );
+  });
+
+  it("starts a new Walmart group fail-soft until three priced nights", () => {
+    const items = plan({
+      stores: [store("walmart-23220", "walmart", ["23220"])],
+      savedRows: [row("walmart", "23220", "different", "content:walmart-new")],
+      pricedZipCodes: new Set([ANCHOR_ZIP, "23220"]),
+    });
+    expect(fetches(items, "walmart")[0]).toMatchObject({
+      newGroup: true,
+      failLoud: false,
+      graduated: false,
+    });
+    expect(
+      shouldFailWeeklyAdIngestExit({
+        results: [{ status: "error", chain: "walmart", failLoud: false }],
+        syncSummaries: [],
+        membership: FIXTURE_CHAIN_MEMBERSHIP,
+      }),
+    ).toBe(false);
+  });
+
   it("does not fetch a parked Target and does not fail the night", () => {
     const items = plan({
       stores: [store("target-1", "target", [ANCHOR_ZIP]), store("target-2", "target", ["23111"])],
@@ -809,6 +859,38 @@ describe("weekly-ad groups from the same-ad check", () => {
         ],
       }),
     ).toBe("Food Lion: 1 ad group, 4 of 4 stores priced; 3 stores waiting for approval (NC)");
+    expect(
+      morningAdGroupSentence({
+        displayName: "Walmart",
+        groups: [
+          {
+            groupKey: "content:walmart-va",
+            action: "fetch",
+            reason: null,
+            storeCount: 11,
+            pricedStoreCount: 11,
+            outsideState: null,
+            kind: "content",
+          },
+        ],
+      }),
+    ).toBe("Walmart: 1 ad group, 11 of 11 stores priced");
+    expect(
+      morningAdGroupSentence({
+        displayName: "Walmart",
+        groups: [
+          {
+            groupKey: "missing",
+            action: "skip",
+            reason: "missing",
+            storeCount: 11,
+            pricedStoreCount: 0,
+            outsideState: null,
+            kind: "missing",
+          },
+        ],
+      }),
+    ).toBe("Walmart: no flyer listed (11 stores)");
   });
 });
 

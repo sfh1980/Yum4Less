@@ -63,7 +63,8 @@ describe("chain membership snapshot", () => {
     );
     expect(FIXTURE_CHAIN_MEMBERSHIP.weeklyAdEligibleChainIds).toContain("lidl");
     expect(FIXTURE_CHAIN_MEMBERSHIP.weeklyAdEligibleChainIds).toContain("walmart");
-    expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).not.toContain("walmart");
+    expect(FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds).toContain("walmart");
+    expect(FIXTURE_CHAIN_MEMBERSHIP.priceGraduatedChainIds).not.toContain("walmart");
   });
 
   it("puts only sale_discovery_strategy flipp into the sale-feed dinner path", () => {
