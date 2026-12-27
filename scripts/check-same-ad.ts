@@ -37,14 +37,6 @@ function gapMs(): number {
   return Math.min(2000, Math.max(1000, parsed));
 }
 
-function samplePerGroup(): number {
-  const parsed = Number(process.env.YUM4LESS_SAME_AD_SAMPLE ?? "3");
-  if (!Number.isFinite(parsed)) {
-    return 3;
-  }
-  return Math.min(10, Math.max(1, Math.trunc(parsed)));
-}
-
 async function main() {
   if (fixture) {
     console.log("Fixture same-ad check. No requests. Nothing saved.");
@@ -78,12 +70,13 @@ async function main() {
     stores: plan.stores,
     touchingByZip: plan.touchingByZip,
     fetchers: createLiveSameAdFetchers(),
-    samplePerGroup: samplePerGroup(),
+    samplePerRun: plan.samplePerRun,
     gapMs: gapMs(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     overlapSamePercent: plan.overlapSamePercent,
     zipState: plan.zipState,
     priorCheckedStoreIds: plan.priorCheckedStoreIds,
+    history: plan.history,
     nightlyPublixStoreNumber,
   });
 

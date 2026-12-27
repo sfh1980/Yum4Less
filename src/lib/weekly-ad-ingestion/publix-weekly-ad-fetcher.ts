@@ -96,6 +96,8 @@ export type PublixWeeklyAdFetcherDeps = {
     rememberedOfferCount?: number | null;
     zipCode?: string;
     maxWaitMs?: number;
+    sectionRetryLimit?: number;
+    sectionRetryBudgetMs?: number;
   }) => Promise<{
     html: string;
     networkJsonBodies: string[];
@@ -116,6 +118,8 @@ export async function fetchPublixWeeklyAdPage(input: {
   storeCookie?: PublixStoreCookie;
   rememberedOfferCount?: number | null;
   zipCode?: string;
+  sectionRetryLimit?: number;
+  sectionRetryBudgetMs?: number;
   deps?: PublixWeeklyAdFetcherDeps;
 }): Promise<PublixWeeklyAdFetchResult> {
   const fetchHttp = input.deps?.fetchHttpHtml ?? fetchPublixWeeklyAdHtmlOverHttp;
@@ -133,6 +137,8 @@ export async function fetchPublixWeeklyAdPage(input: {
           rememberedOfferCount: input.rememberedOfferCount ?? null,
           zipCode: input.zipCode,
           maxWaitMs: readPublixCardMaxWaitMs(),
+          sectionRetryLimit: input.sectionRetryLimit,
+          sectionRetryBudgetMs: input.sectionRetryBudgetMs,
         }),
       PUBLIX_BROWSER_RETRY_COUNT,
     );
@@ -185,6 +191,8 @@ export async function fetchPublixWeeklyAdWithBrowser(input: {
   rememberedOfferCount?: number | null;
   zipCode?: string;
   maxWaitMs?: number;
+  sectionRetryLimit?: number;
+  sectionRetryBudgetMs?: number;
 }): Promise<{
   html: string;
   networkJsonBodies: string[];
@@ -282,6 +290,9 @@ export async function fetchPublixWeeklyAdWithBrowser(input: {
       printedTotalIsFloor,
       sectionLogs,
       sharedCards: mergeSectionCards ? collectedCards : undefined,
+      sectionRetryLimit: input.sectionRetryLimit ?? 0,
+      sectionRetryBudgetMs: input.sectionRetryBudgetMs ?? 0,
+      startedAt: Date.now(),
     });
     let settled = await settlePublixSavingsCardCount(page, {
       timeoutMs: input.timeoutMs,
@@ -682,6 +693,9 @@ async function explorePublixWeeklyAdCategories(
     printedTotalIsFloor: boolean;
     sectionLogs: PublixSectionLog[];
     sharedCards?: Map<string, string>;
+    sectionRetryLimit: number;
+    sectionRetryBudgetMs: number;
+    startedAt: number;
   },
 ) {
   const base = new URL(baseUrl);
@@ -693,54 +707,99 @@ async function explorePublixWeeklyAdCategories(
       continue;
     }
 
-    try {
-      await page.goto(categoryUrl, {
-        waitUntil: "domcontentloaded",
-        timeout: timeoutMs,
-      });
-      visitedUrls.push(page.url());
-      await waitForPublixSavingsCards(page, timeoutMs);
-      const sectionCards = new Map<string, string>();
-      const measured = await settlePublixSavingsCardCount(page, {
-        timeoutMs,
-        rememberedOfferCount: settle.rememberedOfferCount,
-        maxWaitMs: settle.maxWaitMs,
-        scrollViewports: settle.scrollViewports,
-        printedTotalIsFloor: settle.printedTotalIsFloor,
-        collectedCards: sectionCards,
-        sectionId: slug,
-        resetToTop: false,
-      });
-      let offers = 0;
-      try {
-        offers = parsePublixWeeklyAd({
-          html: publixCollectedCardsDocument(sectionCards.values()),
-        }).length;
-      } catch {
-        offers = 0;
-      }
-      if (settle.sharedCards) {
-        rememberPublixCardHtml(
-          settle.sharedCards,
-          [...sectionCards].map(([key, html]) => ({ key, html })),
-        );
-      }
-      const line: PublixSectionLog = {
-        section: slug,
-        printed: measured.expectedCount,
-        cards: measured.seenCount,
-        offers,
-        polls: measured.polls,
-        waitMs: measured.waitMs,
-        stop: measured.stop,
-      };
+    let line = await readPublixSection(page, categoryUrl, slug, visitedUrls, timeoutMs, settle);
+    let retries = 0;
+    while (
+      line &&
+      (line.stop === "max-wait" || line.cards === 0) &&
+      retries < settle.sectionRetryLimit &&
+      Date.now() - settle.startedAt < settle.sectionRetryBudgetMs
+    ) {
+      retries += 1;
+      logPublixLine(`[publix] section=${slug} retry=${retries} stop=${line.stop} cards=${line.cards}`);
+      line = await readPublixSection(page, categoryUrl, slug, visitedUrls, timeoutMs, settle);
+    }
+    if (line) {
       settle.sectionLogs.push(line);
       logPublixLine(formatPublixSectionLogLine(line));
-    } catch {
-      logPublixLine(`[publix] section=${slug} log-skipped`);
     }
   }
 
+  await explorePublixWeeklyAdCategoryLabels(page, visitedUrls, timeoutMs);
+}
+
+async function readPublixSection(
+  page: import("playwright").Page,
+  categoryUrl: string,
+  slug: string,
+  visitedUrls: string[],
+  timeoutMs: number,
+  settle: {
+    rememberedOfferCount: number | null;
+    maxWaitMs: number;
+    scrollViewports: number;
+    printedTotalIsFloor: boolean;
+    sharedCards?: Map<string, string>;
+  },
+): Promise<PublixSectionLog | null> {
+  try {
+    await page.goto(categoryUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: timeoutMs,
+    });
+    if (!visitedUrls.includes(page.url())) {
+      visitedUrls.push(page.url());
+    }
+    await waitForPublixSavingsCards(page, timeoutMs);
+    const sectionCards = new Map<string, string>();
+    const measured = await settlePublixSavingsCardCount(page, {
+      timeoutMs,
+      rememberedOfferCount: settle.rememberedOfferCount,
+      maxWaitMs: settle.maxWaitMs,
+      scrollViewports: settle.scrollViewports,
+      printedTotalIsFloor: settle.printedTotalIsFloor,
+      collectedCards: sectionCards,
+      sectionId: slug,
+      resetToTop: false,
+    });
+    let offers = 0;
+    try {
+      offers = parsePublixWeeklyAd({
+        html: publixCollectedCardsDocument(sectionCards.values()),
+      }).length;
+    } catch {
+      offers = 0;
+    }
+    if (settle.sharedCards) {
+      rememberPublixCardHtml(
+        settle.sharedCards,
+        [...sectionCards].map(([key, html]) => ({ key, html })),
+      );
+    }
+    return {
+      section: slug,
+      printed: measured.expectedCount,
+      cards: measured.seenCount,
+      offers,
+      polls: measured.polls,
+      waitMs: measured.waitMs,
+      stop: measured.stop,
+    };
+  } catch {
+    logPublixLine(`[publix] section=${slug} log-skipped`);
+    return {
+      section: slug,
+      printed: null,
+      cards: 0,
+      offers: 0,
+      polls: 0,
+      waitMs: 0,
+      stop: "max-wait",
+    };
+  }
+}
+
+async function explorePublixWeeklyAdCategoryLabels(page: import("playwright").Page, visitedUrls: string[], timeoutMs: number) {
   const categoryLabels = ["Protein", "Meat", "Produce", "BOGO"];
   for (const label of categoryLabels) {
     const link = page.getByRole("link", { name: new RegExp(`^${label}$`, "i") }).first();

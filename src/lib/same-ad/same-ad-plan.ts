@@ -16,7 +16,9 @@ import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import { sameAdMode } from "@/lib/same-ad/same-ad-mode";
 import {
   loadPriorCheckedStoreIds,
-  loadSameAdOverlapThreshold,
+  loadSameAdHistory,
+  loadSameAdSettings,
+  type SameAdHistoryRow,
 } from "@/lib/same-ad/same-ad-repository";
 import type { SameAdChain, SameAdStore } from "@/lib/same-ad/same-ad-run";
 
@@ -28,12 +30,16 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   touchingByZip: Map<string, readonly string[]>;
   zipState: Map<string, string>;
   overlapSamePercent: number;
+  samplePerRun: number;
+  pageRetryLimit: number;
+  pageRetryBudgetMs: number;
   priorCheckedStoreIds: Set<string>;
+  history: SameAdHistoryRow[];
 }> {
-  const [zipCodes, registry, overlapSamePercent] = await Promise.all([
+  const [zipCodes, registry, settings] = await Promise.all([
     listActiveMarketZipCodes(),
     listChainRegistry(),
-    loadSameAdOverlapThreshold(),
+    loadSameAdSettings(),
   ]);
   const mergeChains = groceryMergeChainsFromRegistry(registry);
   const chains: SameAdChain[] = registry
@@ -137,6 +143,7 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   const priorCheckedStoreIds = new Set(
     input?.adWeek ? await loadPriorCheckedStoreIds(input.adWeek) : [],
   );
+  const history = input?.adWeek ? await loadSameAdHistory(input.adWeek) : [];
 
   return {
     anchorZip: zipCodes[0] ?? null,
@@ -145,8 +152,12 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
     stores,
     touchingByZip,
     zipState,
-    overlapSamePercent,
+    overlapSamePercent: settings.overlapSamePercent,
+    samplePerRun: settings.samplePerRun,
+    pageRetryLimit: settings.pageRetryLimit,
+    pageRetryBudgetMs: settings.pageRetryBudgetMs,
     priorCheckedStoreIds,
+    history,
   };
 }
 

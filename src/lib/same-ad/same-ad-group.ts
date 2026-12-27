@@ -177,38 +177,105 @@ export function matchStoreByNumber<T extends { sourceStoreId: string | null }>(
   return stores.find((store) => retailerStoreNumber(store.sourceStoreId) === wanted) ?? null;
 }
 
+export type SameAdRotationHint = {
+  /** Partial or otherwise unconfirmed pages from the last run. These go first. */
+  retryFirstIds?: ReadonlySet<string>;
+  /** Last ad week on which the store was fully checked. Missing means never. */
+  lastFullCheckWeek?: ReadonlyMap<string, string>;
+  /** Stores fully checked inside the current N-changeover window. */
+  fullyCheckedInWindowIds?: ReadonlySet<string>;
+};
+
+/** N = ceil(in-scope stores / per-run cap). The cap comes from same_ad_settings. */
+export function rotationChangeoverCount(storeCount: number, samplePerRun: number): number {
+  if (storeCount <= 0) {
+    return 1;
+  }
+  return Math.max(1, Math.ceil(storeCount / Math.max(1, samplePerRun)));
+}
+
 /**
- * Prefer stores that were not checked last week.
- * The anchor, when it is in this list, takes a slot so the comparison has a reference.
- * The cap is the existing per-group sample limit.
+ * A skipped, timed-out, or partial page is not a completed check.
+ * A store whose own page loaded still counts when only the anchor page was partial.
+ */
+export function storeWasFullyChecked(match: string, detail: string | null | undefined): boolean {
+  if (detail === PAGE_DID_NOT_FULLY_LOAD) {
+    return false;
+  }
+  if (detail === ANCHOR_PAGE_DID_NOT_FULLY_LOAD) {
+    return true;
+  }
+  return match === "same" || match === "different" || match === "missing";
+}
+
+/**
+ * Pick the next sample.
+ * Partial pages from the last run go first. Then stores that have waited longest
+ * without a full check. A store id sort is only the tie-break.
+ * `mustIncludeId` is kept for callers that still pass an anchor; coverage order wins
+ * when a rotation hint is present.
  */
 export function rotateStoresForSample<T extends { id: string }>(
   stores: readonly T[],
   limit: number,
   priorCheckedIds: ReadonlySet<string>,
   mustIncludeId: string | null,
+  rotation?: SameAdRotationHint,
 ): { picked: T[]; skipped: T[] } {
   const cap = Math.max(0, limit);
-  const ordered = [...stores].sort((left, right) => left.id.localeCompare(right.id));
-  const must = mustIncludeId ? ordered.find((store) => store.id === mustIncludeId) : undefined;
-  const rest = ordered.filter((store) => store.id !== must?.id);
-  const fresh = rest.filter((store) => !priorCheckedIds.has(store.id));
-  const stale = rest.filter((store) => priorCheckedIds.has(store.id));
+  const retryFirst = rotation?.retryFirstIds ?? new Set<string>();
+  const fullyChecked = rotation?.fullyCheckedInWindowIds ?? priorCheckedIds;
+  const lastWeek = rotation?.lastFullCheckWeek ?? new Map<string, string>();
+  const ordered = [...stores].sort((left, right) => {
+    const leftRank = rotationRank(left.id, retryFirst, fullyChecked, lastWeek);
+    const rightRank = rotationRank(right.id, retryFirst, fullyChecked, lastWeek);
+    if (leftRank.bucket !== rightRank.bucket) {
+      return leftRank.bucket - rightRank.bucket;
+    }
+    if (leftRank.week !== rightRank.week) {
+      return leftRank.week.localeCompare(rightRank.week);
+    }
+    return left.id.localeCompare(right.id);
+  });
   const picked: T[] = [];
+  const must =
+    !rotation && mustIncludeId
+      ? ordered.find((store) => store.id === mustIncludeId)
+      : undefined;
   if (must && cap > 0) {
     picked.push(must);
   }
-  for (const store of [...fresh, ...stale]) {
+  for (const store of ordered) {
     if (picked.length >= cap) {
       break;
+    }
+    if (picked.some((entry) => entry.id === store.id)) {
+      continue;
     }
     picked.push(store);
   }
   const pickedIds = new Set(picked.map((store) => store.id));
   return {
     picked,
-    skipped: ordered.filter((store) => !pickedIds.has(store.id)),
+    skipped: [...stores]
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .filter((store) => !pickedIds.has(store.id)),
   };
+}
+
+function rotationRank(
+  storeId: string,
+  retryFirst: ReadonlySet<string>,
+  fullyChecked: ReadonlySet<string>,
+  lastWeek: ReadonlyMap<string, string>,
+): { bucket: number; week: string } {
+  if (retryFirst.has(storeId)) {
+    return { bucket: 0, week: lastWeek.get(storeId) ?? "" };
+  }
+  if (!fullyChecked.has(storeId)) {
+    return { bucket: 1, week: lastWeek.get(storeId) ?? "" };
+  }
+  return { bucket: 2, week: lastWeek.get(storeId) ?? "" };
 }
 
 export type FlyerWeekRow = {
@@ -555,6 +622,10 @@ export type SameAdMorningClause = {
   groupsByState: readonly SameAdStateCount[];
   contentMerges: number;
   skippedStoreIds: readonly string[];
+  rotationChecked?: number;
+  rotationTotal?: number;
+  rotationChangeovers?: number;
+  rotationOverdue?: boolean;
 };
 
 export function sameAdMorningLine(input: {
@@ -588,7 +659,13 @@ export function formatSameAdChainLine(clause: SameAdMorningClause): string {
     clause.skippedStoreIds.length === 0
       ? ""
       : `; skipped ${clause.skippedStoreIds.join(", ")}`;
-  return `${clause.displayName}: ${groupPart}; ${counts}; ${merges}${skipped}`;
+  const rotation =
+    clause.rotationTotal === undefined || clause.rotationChangeovers === undefined
+      ? ""
+      : `; rotation: ${clause.rotationChecked ?? 0} of ${clause.rotationTotal} stores checked in the last ${clause.rotationChangeovers} changeovers${
+          clause.rotationOverdue ? "; rotation overdue" : ""
+        }`;
+  return `${clause.displayName}: ${groupPart}; ${counts}; ${merges}${skipped}${rotation}`;
 }
 
 /** One state per content group: the state that covers the most of its ZIPs. */
