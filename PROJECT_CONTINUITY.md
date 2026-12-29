@@ -6,7 +6,7 @@
 
 ## Resume (as of 2026-12-29, Walmart re-enabled on ZIP+4 and outline fallback)
 
-**This slice (branch `feat/reenable-walmart`, not on yum4less.com):** Migration `056` reverses `048`. Walmart is shopper-ranked, settings-selectable, and not promotion-blocked. `sale_discovery_strategy` stays `hybrid`. Graduation starts fail-soft: `price_graduated` false and `priced_good_nights` 0, with an ungraduated `anchor` group row. The night fetches Walmart through the shared active-ZIP scope rule and the ad-group planner. Charlotte `28269` stays waiting for approval. The retailer page is requested again when Flipp is empty, because Walmart is shopper-ranked. The morning note drops the parked “consider turning it back on” line for Walmart and prints the same ad-group line as the other chains. A missing flyer is `no flyer listed` and Needs you. Target stays parked. `owner_price_approved` was not changed. Stacked on `feat/active-zip-scope` after ZIP+4, blank-postal outline fallback, and the 20% mass-drop guard (`055`). Fixture ingest priced Walmart. No live retailer request. A pass is not more dinners.
+**This slice (branch `feat/reenable-walmart`, not on yum4less.com):** Migration `056` reverses `048`. Walmart is shopper-ranked, settings-selectable, and not promotion-blocked. `sale_discovery_strategy` stays `hybrid`. Graduation starts fail-soft: `price_graduated` false and `priced_good_nights` 0, with an ungraduated `anchor` group row. The night fetches Walmart through the shared active-ZIP scope rule and the ad-group planner. Charlotte `28269` stays waiting for approval. The retailer page is requested again when Flipp is empty, because Walmart is shopper-ranked. The morning note drops the parked “consider turning it back on” line for Walmart and prints the same ad-group line as the other chains. A missing flyer is `no flyer listed` and Needs you. Target stays parked. `owner_price_approved` was not changed. Stacked on `feat/active-zip-scope` after ZIP+4, blank-postal outline fallback, and the 20% mass-drop guard (`055`). `npm test` **1763/1763**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture ingest priced Walmart. No live retailer request. A pass is not more dinners.
 
 ## Resume (as of 2026-12-29, active-ZIP ZIP+4 and outline fallback)
 
@@ -484,6 +484,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 **Shipped:** Migration `056` reverses `048`: `rollout_stage` `ranked`, `shopper_ranked` true, `settings_selectable` true, `promotion_blocked` false. `sale_discovery_strategy` stays `hybrid`. Graduation is reset so Walmart stays fail-soft until three priced nights. The `048` effect probe treats the ranked row as already applied, so a full init does not park Walmart again. Group planning includes Walmart. An unapproved ZIP still waits. The morning note shows Walmart like the other chains. A missing flyer is named and Needs you.
 
 **Limits:** Branch `feat/reenable-walmart`, stacked on `feat/active-zip-scope`. Not on yum4less.com. Target stays parked. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1763/1763** (292 files). `npm run test:integration:reset` **94/94** (31 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture ingest parsed 8 Walmart offers and synced 7 rows for `walmart-rocketts`.
 
 ### 2026-12-29 — Active-ZIP ZIP+4, outline fallback, and no-mass-drop guard
 
@@ -4235,6 +4237,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (Walmart re-enabled on ZIP+4 stack) | 2026-12-29 | **1763/1763** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-29 | **94/94** pass (31 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-29 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-29 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-29 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (active-ZIP ZIP+4 and outline fallback) | 2026-12-29 | **1758/1758** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
