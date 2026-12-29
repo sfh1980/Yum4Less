@@ -357,6 +357,29 @@ export function migrationEffectPresent(version, db) {
         db.tableExists("active_zip_scope_settings") &&
         db.tableExists("active_zip_scope_guard_events")
       );
+    case "056":
+      return (
+        db.tableExists("chain_registry") &&
+        db.tableExists("weekly_ad_group_graduation") &&
+        Number(
+          db.queryScalar(
+            `select count(*) from chain_registry
+             where chain_id = 'walmart'
+               and shopper_ranked = true
+               and settings_selectable = true
+               and promotion_blocked = false
+               and weekly_ad_eligible = true
+               and sale_discovery_strategy = 'hybrid'
+               and rollout_stage = 'ranked'`,
+          ),
+        ) === 1 &&
+        Number(
+          db.queryScalar(
+            `select count(*) from weekly_ad_group_graduation
+             where chain = 'walmart' and group_key = 'anchor'`,
+          ),
+        ) === 1
+      );
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave
       // address_line on stores while store_coverage still omits it.
@@ -415,18 +438,26 @@ export function migrationEffectPresent(version, db) {
     case "047":
       return db.tableExists("osm_grocery_places");
     case "048":
+      // 056 unparks Walmart after 048 parked it. Treat either state as 048-applied
+      // so a full init does not re-run 048 and park Walmart again.
       return (
         db.tableExists("chain_registry") &&
         Number(
           db.queryScalar(
             `select count(*) from chain_registry
              where chain_id = 'walmart'
-               and shopper_ranked = false
-               and settings_selectable = false
-               and promotion_blocked = true
                and weekly_ad_eligible = true
                and sale_discovery_strategy = 'hybrid'
-               and rollout_stage = 'map_context'`,
+               and (
+                 (shopper_ranked = false
+                   and settings_selectable = false
+                   and promotion_blocked = true
+                   and rollout_stage = 'map_context')
+                 or (shopper_ranked = true
+                   and settings_selectable = true
+                   and promotion_blocked = false
+                   and rollout_stage = 'ranked')
+               )`,
           ),
         ) === 1
       );

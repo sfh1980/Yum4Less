@@ -46,6 +46,15 @@ function rankWalmart() {
   });
 }
 
+function parkWalmart() {
+  vi.mocked(loadChainMembership).mockResolvedValue({
+    ...FIXTURE_CHAIN_MEMBERSHIP,
+    shopperRankedChainIds: FIXTURE_CHAIN_MEMBERSHIP.shopperRankedChainIds.filter(
+      (chainId) => chainId !== "walmart",
+    ),
+  });
+}
+
 describe("walmart weekly ad ingestion", () => {
   beforeEach(() => {
     delete process.env.YUM4LESS_WEEKLY_AD_FIXTURE;
@@ -332,6 +341,7 @@ describe("walmart weekly ad ingestion", () => {
   });
 
   it("skips walmart.com when Walmart is not shopper-ranked", async () => {
+    parkWalmart();
     vi.spyOn(flippResolver, "resolveFlippWeeklyAdOffersForChain").mockResolvedValue({
       retrievalLabel: "Flipp syndicated weekly-ad feed",
       noCurrentFlyer: true,

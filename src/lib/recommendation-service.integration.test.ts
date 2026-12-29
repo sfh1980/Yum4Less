@@ -177,10 +177,14 @@ describe("recommendation path through Postgres (CI-06)", () => {
     );
     if (walmartStore) {
       expect(walmartStore.chain).toBe("walmart");
-      expect(walmartStore.recommendationEnabled).toBe(false);
-      expect(walmartStore.rolloutStatus).toBe("coming-soon");
-      expect(walmartStore.rolloutNote).toContain("nearby planning");
-      expect(walmartStore.pricingSourceKind).toBe("none");
+      expect(walmartStore.rolloutNote).not.toContain("nearby planning");
+      if (walmartStore.recommendationEnabled) {
+        expect(walmartStore.rolloutNote).toMatch(/saved sale prices|estimated/i);
+      } else {
+        expect(["coming-soon", "limited-coverage"]).toContain(
+          walmartStore.rolloutStatus,
+        );
+      }
     }
     expect(searchOfficialProviderStores).toHaveBeenCalled();
     expect(buildProviderPricingPreviews).toHaveBeenCalled();

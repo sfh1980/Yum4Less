@@ -1216,7 +1216,8 @@ export function composeMorningReport(input: MorningReportInput): {
     input.zipResults.some((row) => row.outcome === "failed") ||
     !input.discordConfigured ||
     cloudflare?.needsAttention === true ||
-    input.scopeInvariantNeedsYou === true;
+    input.scopeInvariantNeedsYou === true ||
+    (input.adGroupLines ?? []).some((line) => /no flyer listed/i.test(line));
 
   lines.push(needsAttention ? "Needs you." : "Nothing needs you.");
   return { body: lines.join("\n"), needsAttention };
