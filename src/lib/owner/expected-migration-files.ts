@@ -59,4 +59,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "052_park_target.sql",
   "053_weekly_ad_group_fetch.sql",
   "054_store_out_of_scope.sql",
+  "055_active_zip_scope_guard.sql",
 ] as const;

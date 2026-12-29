@@ -3,6 +3,7 @@ import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
   logOutOfScopeStore,
+  resolveStoreActiveZip,
   restoreStoresWhoseZipBecameActive,
 } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
@@ -76,29 +77,30 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   );
 
   const chainIds = new Set(chains.map((chain) => chain.chainId));
-  const scope = await loadActiveZipScopeSnapshot();
+  const scope = await loadActiveZipScopeSnapshot(undefined, {
+    job: "same-ad-check",
+    persistGuard: true,
+  });
   if (scope.ok) {
     await restoreStoresWhoseZipBecameActive(scope);
   }
   const stores: SameAdStore[] = [];
   for (const row of storesResult.rows) {
-    const zipCode = row.postal_code?.trim() ?? "";
-    const hasZip = /^\d{5}$/.test(zipCode);
     const latitude = finiteCoordinate(row.latitude);
     const longitude = finiteCoordinate(row.longitude);
-    const decision = decideStoreActiveZipScope(
-      {
-        id: row.id,
-        postalCode: row.postal_code,
-        latitude: row.latitude,
-        longitude: row.longitude,
-      },
-      scope,
-    );
+    const storeInput = {
+      id: row.id,
+      postalCode: row.postal_code,
+      latitude: row.latitude,
+      longitude: row.longitude,
+    };
+    const decision = decideStoreActiveZipScope(storeInput, scope);
     if (!decision.inScope) {
       logOutOfScopeStore("same-ad-check", { id: row.id }, decision);
       continue;
     }
+    const zipCode = resolveStoreActiveZip(storeInput, scope) ?? "";
+    const hasZip = /^\d{5}$/.test(zipCode);
     const hasCoords = latitude !== null && longitude !== null;
     if (!hasZip || !hasCoords) {
       continue;

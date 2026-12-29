@@ -238,7 +238,10 @@ export async function syncPublixContextStoresForZip(input: {
       count: 10,
     });
 
-    const scope = await loadActiveZipScopeSnapshot();
+    const scope = await loadActiveZipScopeSnapshot(undefined, {
+      job: "publix-locator",
+      persistGuard: true,
+    });
     const catalogStores = stores
       .map(buildPublixCatalogStoreFromLocator)
       .filter((store): store is CatalogStoreRecord => store !== undefined)

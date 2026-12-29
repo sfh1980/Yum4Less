@@ -5,11 +5,20 @@ import { loadCachedTouchingZips } from "@/lib/geo/zcta-neighbors";
 import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
+  loadMissingActiveZipOutlines,
+  loadRecentMassDropGuardEvents,
+  normalizeStorePostalCode,
 } from "@/lib/active-zip-scope";
 
 export type MorningScopeInvariantFacts = {
   outsideActiveZipPricedLastDay: number;
   inScopeZeroRowStores: number;
+  missingOutlineZipCodes: string[];
+  massDropGuardEvents: Array<{
+    jobName: string;
+    pricedStoreCount: number;
+    dropStoreCount: number;
+  }>;
 };
 
 export function morningScopeInvariantLines(
@@ -17,12 +26,24 @@ export function morningScopeInvariantLines(
 ): { lines: string[]; needsAttention: boolean } {
   const outside = facts.outsideActiveZipPricedLastDay;
   const zero = facts.inScopeZeroRowStores;
+  const missing = facts.missingOutlineZipCodes ?? [];
+  const guardEvents = facts.massDropGuardEvents ?? [];
+  const lines = [
+    `Stores outside active ZIPs with prices fetched in the last day: ${outside}.`,
+    `In-scope stores with 0 rows that aren't parked or waiting for approval: ${zero}.`,
+  ];
+  for (const zip of missing) {
+    lines.push(`ZIP ${zip} has no saved outline.`);
+  }
+  for (const event of guardEvents) {
+    lines.push(
+      `${event.jobName} kept ${event.dropStoreCount} of ${event.pricedStoreCount} stores priced in the last 2 days because the active-ZIP rule would drop more than the allowed share.`,
+    );
+  }
   return {
-    lines: [
-      `Stores outside active ZIPs with prices fetched in the last day: ${outside}.`,
-      `In-scope stores with 0 rows that aren't parked or waiting for approval: ${zero}.`,
-    ],
-    needsAttention: outside > 0 || zero > 0,
+    lines,
+    needsAttention:
+      outside > 0 || zero > 0 || missing.length > 0 || guardEvents.length > 0,
   };
 }
 
@@ -99,7 +120,7 @@ export async function loadMorningScopeInvariantFacts(): Promise<MorningScopeInva
     if (!decision.inScope && row.priced_last_day) {
       outsideActiveZipPricedLastDay += 1;
     }
-    const zip = row.postal_code?.trim() ?? "";
+    const zip = normalizeStorePostalCode(row.postal_code) ?? "";
     const waiting =
       zip.length === 5 && !pricedZipCodes.has(zip) && !approvedZipCodes.has(zip);
     if (
@@ -111,5 +132,12 @@ export async function loadMorningScopeInvariantFacts(): Promise<MorningScopeInva
       inScopeZeroRowStores += 1;
     }
   }
-  return { outsideActiveZipPricedLastDay, inScopeZeroRowStores };
+  const missingOutlineZipCodes = await loadMissingActiveZipOutlines();
+  const massDropGuardEvents = await loadRecentMassDropGuardEvents();
+  return {
+    outsideActiveZipPricedLastDay,
+    inScopeZeroRowStores,
+    missingOutlineZipCodes,
+    massDropGuardEvents,
+  };
 }

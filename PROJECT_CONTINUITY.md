@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-29, active-ZIP ZIP+4 and outline fallback)
+
+**This slice (branch `feat/active-zip-scope`, not on yum4less.com):** ZIP+4 postal codes compare the first 5 digits. A blank `postal_code` falls back to the saved outline of an active ZIP, so grocery-file rows stay in scope before any fill job. The stamp never overwrites a non-null postal code. If a job would drop more than 20% of stores priced in the last 2 days, it keeps them and the morning note names the job. A missing outline is `ZIP 23xxx has no saved outline`. Owner report: `npx tsx scripts/active-zip-scope-impact.ts` before `db:migrate`. Expected NAS result from the 2026-12-29 read-only check: Publix 11 kept, grocery-file 44 kept, Kroger 10 kept / 3 dropped. `npm test` **1758/1758**. Integration **92/92**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. Cleanup was not applied. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-26, CI fixture ZIP outlines)
 
 **This slice (branch `feat/active-zip-scope`, not on yum4less.com):** GitHub integration on pull request 68 failed because tests skip live Census ZCTA fetch and a fresh CI database has no cached outline. Map-catalog fill then treated every fixture pin as a failed ZIP lookup, so `osmUpserted` was 0. `db/ci/014_ci_bootstrap_stores.sql` now seeds fixture polygons for the bootstrap ZIPs. Catalog-sync tests that delete and restore bootstrap Aldi or Publix rows now write `postal_code` again, so later snapshot reads still see 8 in-scope bootstrap stores. The shared active-ZIP rule is unchanged. Cleanup was not applied. `npm test` **1749/1749**. `npm run test:integration:reset` **89/89**. `npm run test:e2e:ci` **39 passed**, 2 skipped. A pass is not more dinners.
@@ -468,6 +472,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-29 — Active-ZIP ZIP+4, outline fallback, and no-mass-drop guard
+
+**Theme:** Live NAS rows priced in the last 2 days showed Publix ZIP+4 codes treated as missing, and 44 grocery-file stores with a null postal code dropped even though every active ZIP had a saved outline.
+
+**Shipped:** `normalizeStorePostalCode` accepts `^\d{5}(-\d{4})?$` and compares the first 5 digits. The shared rule falls back to the saved outline when `postal_code` is blank. `upsertCatalogStores` accepts a ZIP+4 row whose 5-digit ZIP is active. Migration `055` stores the 20% mass-drop share and guard events. Map-catalog stamps a blank postal code from the saved outline and never overwrites a non-null value. `scripts/active-zip-scope-impact.ts` is the read-only pre-deploy report. Audit: `docs/audit/active-zip-rule.md`.
+
+**Limits:** Branch `feat/active-zip-scope`. Not on yum4less.com. The NAS report was not re-run here. Cleanup `--apply` was not run. No live Census or retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1758/1758** (292 files). `npm run test:integration` **92/92** (30 files) on `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. The first e2e attempt looked for Chromium in the sandbox cache; the retry used the installed browsers.
 
 ### 2026-12-26 — CI fixture ZIP outlines for active-ZIP scope
 
@@ -3984,7 +3998,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
-| 2026-12-26 | **A store is in scope only when its postal code is an active ZIP.** `decideStoreActiveZipScope` is the only store-scope rule. No radius widening. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope. Hidden rows (`out_of_scope_at`) come back when that ZIP is active. Out-of-scope cleanup hides a reusable chain id and deletes noise. Prices are never moved. `ingest_miles` is not a store-scope test. | **Active** |
+| 2026-12-29 | **ZIP+4 and a blank postal code still use the active-ZIP rule.** Compare the first 5 digits of `^\d{5}(-\d{4})?$`. A blank postal code falls back to the saved outline. A missing outline is Needs you, not a silent drop. If a job would drop more than 20% of stores priced in the last 2 days, keep them and name the job. | **Active** (narrows the 2026-12-26 active-ZIP row) |
+| 2026-12-26 | **A store is in scope only when its postal code is an active ZIP.** `decideStoreActiveZipScope` is the only store-scope rule. No radius widening. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope. Hidden rows (`out_of_scope_at`) come back when that ZIP is active. Out-of-scope cleanup hides a reusable chain id and deletes noise. Prices are never moved. `ingest_miles` is not a store-scope test. | **Active** (narrowed 2026-12-29 for ZIP+4 and blank postal codes) |
 | 2026-12-21 | **Vite is pinned at 8.3.7, and parse5 is pinned at 8.1.1, so the image can publish.** `vite` `8.3.4` is inside `GHSA-p4f5-76q4-ffq7` (`>=8.3.0 <8.3.7`). `parse5` `8.0.1` is inside `GHSA-wp8c-jm64-5g84` (`>=7.0.0 <8.1.1`). `jsdom` stays `29.1.1` because the parent that asks for `parse5` `^8.1.1` needs Node `^22.22.2`. `next` stays `15.5.29`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the vite `8.3.4` pin in the 2026-10-20 row) |
 | 2026-12-17 | **An unapproved ZIP does not hold its ad group.** A store waits when every ZIP that admits it is outside the priced set and not `owner_price_approved`. The other stores in that group are still fetched. The group waits as a whole only when no priced or approved store remains. The anchor is chosen from the stores that remain. For a ZIP flyer that is the flyer ZIP when it remains, never a waiting ZIP. Whether the group is the anchor group is decided after the waiting stores are removed. The morning line is `Aldi: 1 ad group, 11 of 11 stores priced; 1 store waiting for approval (NC)`. | **Active** (narrows the wait sentence in the 2026-12-15 ad-group row) |
 | 2026-12-15 | **The night prices each verified ad group once.** A saved same-ad result is used when it is for the current ad week or the check is at most 8 days old. Otherwise every ZIP is unconfirmed. Each group is fetched from its own anchor and written only onto that group's admitted stores. Unconfirmed ZIPs inside the priced cluster still receive the anchor copy. Missing is not fetched. A store whose admitting ZIPs are all outside the priced cluster waits until `owner_price_approved` is on. One unapproved ZIP does not hold the group (narrowed 2026-12-17). The column defaults off and is not set for 28269. A store claimed by two groups is skipped. Duplicate and hidden stale stores are not written. Caps in `weekly_ad_fetch_caps` default to 1 new group per night and 10 fetches per chain. A new group is fail-soft until three priced nights (`053`). The anchor group of a ranked chain is already graduated and still fails the night. For a ZIP flyer the anchor group contains the flyer ZIP. For a store page it contains the store the weekly-ad adapter already resolves for that ZIP, so that group uses the `anchor` hash row and does not count as new. Flyer hashes are keyed by chain and group; existing rows are the anchor group. `last_verified_at` is unchanged. Parked chains are not priced. | **Active** (this is the copy half of the 2026-12-08 same-ad row) |
@@ -4207,6 +4222,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (active-ZIP ZIP+4 and outline fallback) | 2026-12-29 | **1758/1758** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-29 | **92/92** pass (30 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-29 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-29 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-29 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. The first attempt looked in the sandbox cache and failed to launch. |
 | `npm test` (active-ZIP store scope) | 2026-12-26 | **1749/1749** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-26 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-26 | **Pass** (exit 0). |

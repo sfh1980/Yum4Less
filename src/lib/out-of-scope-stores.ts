@@ -109,7 +109,10 @@ function nearestActiveZip(
 }
 
 export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
-  const snapshot = await loadActiveZipScopeSnapshot();
+  const snapshot = await loadActiveZipScopeSnapshot(undefined, {
+    job: "out-of-scope-cleanup",
+    persistGuard: true,
+  });
   if (!snapshot.ok) {
     throw new Error(`Cannot plan out-of-scope stores: ${snapshot.reason}`);
   }

@@ -115,7 +115,10 @@ async function main() {
   );
 
   const mergeChains = groceryMergeChainsFromRegistry(await listChainRegistry());
-  const scope = await loadActiveZipScopeSnapshot();
+  const scope = await loadActiveZipScopeSnapshot(undefined, {
+    job: "weekly-ad",
+    persistGuard: true,
+  });
   if (!scope.ok) {
     console.error(`Weekly-ad ingest stopped: ${scope.reason}`);
     process.exit(1);

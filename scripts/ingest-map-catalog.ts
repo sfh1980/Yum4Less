@@ -1,5 +1,6 @@
 import { loadEnvLocal } from "@/lib/load-env-local";
 import { enforceFixtureIngestDatabasePolicy } from "@/lib/fixture-ingest-policy";
+import { stampNullPostalCodesFromSavedOutlines } from "@/lib/active-zip-scope";
 import {
   resolveScheduledIngestZipCodes,
   syncUniversalMapCatalogForZip,
@@ -21,6 +22,7 @@ async function main() {
     process.env.YUM4LESS_MAP_CATALOG_FIXTURE = "1";
     enforceFixtureIngestDatabasePolicy();
   }
+  await stampNullPostalCodesFromSavedOutlines();
   const zipCodes = await resolveScheduledIngestZipCodes();
   let totalOsmUpserted = 0;
   let totalRankedUpserted = 0;

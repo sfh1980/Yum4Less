@@ -1,8 +1,4 @@
-import {
-  loadActiveZipScopeSnapshot,
-  restoreStoresWhoseZipBecameActive,
-  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
-} from "@/lib/active-zip-scope";
+import { loadInScopeStoreIds } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import { MIN_WEEKLY_AD_MATCH_CONFIDENCE } from "@/lib/weekly-ad-ingestion/weekly-ad-ingredient-matching";
 import {
@@ -20,10 +16,7 @@ export type OnSaleIngredientRow = {
  */
 export async function getOnSaleCatalogIngredientIds(): Promise<OnSaleIngredientRow[]> {
   const pool = getDbPool();
-  const snapshot = await loadActiveZipScopeSnapshot();
-  if (snapshot.ok) {
-    await restoreStoresWhoseZipBecameActive(snapshot);
-  }
+  const inScopeStoreIds = await loadInScopeStoreIds("themealdb-from-sales");
   const windowSql = (await rankedPriceWindowSql(pool))
     .replaceAll("last_verified_at", "po.last_verified_at")
     .replaceAll("observed_at", "po.observed_at")
@@ -42,14 +35,14 @@ export async function getOnSaleCatalogIngredientIds(): Promise<OnSaleIngredientR
       join ingredients i on i.id = po.ingredient_id
       join stores s on s.id = po.store_id
       where po.source_name like '%-weekly-ad-scrape'
-        and ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL.replaceAll("stores.", "s.")}
+        and s.id = any($2::text[])
         and po.sale_label is not null
         and ${windowSql}
         and ${ageSql}
         and coalesce(po.confidence_score, 0) >= $1
       order by po.ingredient_id, po.observed_at desc
     `,
-    [MIN_WEEKLY_AD_MATCH_CONFIDENCE],
+    [MIN_WEEKLY_AD_MATCH_CONFIDENCE, inScopeStoreIds],
   );
 
   return result.rows.map((row) => ({

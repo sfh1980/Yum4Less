@@ -352,6 +352,11 @@ export function migrationEffectPresent(version, db) {
       );
     case "054":
       return db.columnExists("stores", "out_of_scope_at");
+    case "055":
+      return (
+        db.tableExists("active_zip_scope_settings") &&
+        db.tableExists("active_zip_scope_guard_events")
+      );
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave
       // address_line on stores while store_coverage still omits it.

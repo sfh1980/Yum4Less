@@ -352,7 +352,10 @@ export async function upsertCatalogStores(
     return 0;
   }
 
-  const scope = await loadActiveZipScopeSnapshot();
+  const scope = await loadActiveZipScopeSnapshot(undefined, {
+    job: "catalog-write",
+    persistGuard: true,
+  });
   if (!scope.ok) {
     throw new Error(`Catalog write stopped: ${scope.reason}`);
   }

@@ -8,11 +8,7 @@
  * still have fresh rows.
  */
 import type { Pool } from "pg";
-import {
-  loadActiveZipScopeSnapshot,
-  restoreStoresWhoseZipBecameActive,
-  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
-} from "@/lib/active-zip-scope";
+import { loadInScopeStoreIds } from "@/lib/active-zip-scope";
 import { RANKED_PRICE_CACHE_TTL_HOURS } from "@/lib/ranked-price-cache-policy";
 import { RANKED_PRICE_SOURCE_SQL_FILTER } from "@/lib/price-source-policy";
 
@@ -62,10 +58,7 @@ export function formatRankedFreshnessLogLines(
 export async function queryRankedPriceFreshness(
   pool: Pool,
 ): Promise<RankedFreshnessReport> {
-  const snapshot = await loadActiveZipScopeSnapshot();
-  if (snapshot.ok) {
-    await restoreStoresWhoseZipBecameActive(snapshot);
-  }
+  const inScopeStoreIds = await loadInScopeStoreIds("freshness");
   const result = await pool.query<{
     source_name: string;
     fresh_count: string | number;
@@ -88,10 +81,11 @@ export async function queryRankedPriceFreshness(
       join stores on stores.id = price_observations.store_id
       where price_observations.in_stock = true
         and (${RANKED_PRICE_SOURCE_SQL_FILTER.replaceAll("source_name", "price_observations.source_name")})
-        and ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL}
+        and stores.id = any($1::text[])
       group by price_observations.source_name
       order by price_observations.source_name
     `,
+    [inScopeStoreIds],
   );
 
   const bySource: RankedSourceFreshnessRow[] = result.rows.map((row) => ({

@@ -1,6 +1,6 @@
 # Active-ZIP rule audit
 
-Date: 2026-12-26. Branch: `feat/active-zip-scope`.
+Date: 2026-12-29. Branch: `feat/active-zip-scope`.
 
 Owner rule: only act on stores within the active ZIPs. No radius widening.
 
@@ -17,7 +17,7 @@ There was no single "store is in an active ZIP" function.
 
 **`ingest_miles` (26):** a safety cap around the ZIP geocode. Nightly ingest and Owner Check used it with the Census outline. It is **not** "the store's postal code is an active ZIP". A store 5–10 miles from an active ZIP can sit inside 26 miles and still have postal code 23112, 23114, or 23231. Those ZIPs are not in `active_markets`. The 26-mile circle is radius widening. After this change, jobs do not use `ingest_miles` to decide store scope. The column still exists for density records and Owner Check display.
 
-Shared rule now: `decideStoreActiveZipScope` in `src/lib/active-zip-scope.ts`. A store is in scope only when it has a 5-digit `postal_code` that is an active `active_markets` ZIP **and** finite coordinates. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope and logged.
+Shared rule now: `decideStoreActiveZipScope` in `src/lib/active-zip-scope.ts`. A store is in scope when it has finite coordinates **and** either a `postal_code` of `^\d{5}(-\d{4})?$` whose first 5 digits are an active `active_markets` ZIP, or a blank `postal_code` whose coordinates sit inside a saved outline of an active ZIP. ZIP+4 is not treated as a missing postal code. `"2323"` and `"abcde"` stay out. A failed `active_markets` read is out of scope and logged.
 
 ## Jobs and surfaces before the change
 
@@ -52,10 +52,24 @@ The six Kroger stores with 0 rows (Bellgrade, Breckenridge, Gayton Crossing, Mid
 
 ## After this change
 
-Every job above that fetches, prices, counts, or shows a store goes through `decideStoreActiveZipScope` / `loadCatalogStores` (shopper catalog) or the SQL form of that same rule (`STORE_IN_ACTIVE_ZIP_SCOPE_SQL`). Catalog writes go through `upsertCatalogStores`, which refuses an out-of-scope row. Grocery-file and OSM fills look up ZIP membership from the ZIP outline, stamp that ZIP as `postal_code`, then apply the shared rule. A missing outline is a failed lookup, so the pin stays out. `ingest_miles` is no longer a store-scope test.
+Every job above that fetches, prices, counts, or shows a store goes through `decideStoreActiveZipScope` / `loadCatalogStores` (shopper catalog) or `loadInScopeStoreIds` (price and freshness counts). Catalog writes go through `upsertCatalogStores`, which refuses an out-of-scope row and accepts a ZIP+4 row whose 5-digit ZIP is active. Grocery-file and OSM fills look up ZIP membership from the ZIP outline, stamp that ZIP as `postal_code`, then apply the shared rule. The shared rule itself falls back to the saved outline when `postal_code` is blank, so a grocery-file row stays in scope on the first night after deploy even before a fill job stamps the ZIP. The stamp never overwrites a non-null `postal_code`. A missing outline for an active ZIP is a morning **Needs you** line (`ZIP 23xxx has no saved outline`), not a silent drop. `ingest_miles` is no longer a store-scope test.
+
+SQL form `STORE_IN_ACTIVE_ZIP_SCOPE_SQL` compares `left(btrim(stores.postal_code), 5)` and accepts ZIP+4. Price-count queries use `loadInScopeStoreIds` so a blank postal code still gets the outline fallback.
+
+If a job would drop more than `active_zip_scope_settings.max_priced_drop_share` (migration `055`, default 20%) of the stores priced in the last 2 days, it keeps those stores, logs the event, and the morning note names the job and the counts.
+
+Owner pre-deploy report, read-only, run on the NAS before `db:migrate`: `npx tsx scripts/active-zip-scope-impact.ts`. Live NAS check on 2026-12-29, stores priced in the last 2 days, expected after this rule:
+
+| Source | Priced | Kept | Dropped |
+|---|---|---|---|
+| publix-store-locator | 11 | 11 | 0 |
+| osm-extract + openstreetmap-overpass (grocery file) | 44 | 44 | 0 |
+| kroger-official-api | 13 | 10 | 3 (other ZIP) |
+
+All 33 active ZIPs had a saved outline in that check. This slice did not re-query the NAS.
 
 Owner Check of a ZIP that is not active yet still previews pins that belong to the inspected ZIP (postal code, or outline when postal code is missing). That preview does not fetch or price those stores.
 
 Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default).
 
-CI, integration, and e2e skip live Census ZCTA fetch. `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs so map-catalog fill can look up ZIP membership without a live request. A missing outline is still a failed lookup.
+CI, integration, and e2e skip live Census ZCTA fetch. `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs so map-catalog fill and the blank-postal outline fallback can look up ZIP membership without a live request. A missing outline is still reported; it does not silently drop a store.

@@ -219,8 +219,9 @@ async function previewNearbyStores(input: {
 
   const pinBelongsToInspectedZip = (store: CatalogStore): boolean => {
     const postal = store.postalCode?.trim() ?? "";
-    if (/^\d{5}$/.test(postal)) {
-      return postal === input.zipCode;
+    const zip5 = /^\d{5}(-\d{4})?$/.test(postal) ? postal.slice(0, 5) : "";
+    if (zip5) {
+      return zip5 === input.zipCode;
     }
     return zipOutlineContainsPoint({
       latitude: store.latitude,

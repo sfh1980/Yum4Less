@@ -1,8 +1,4 @@
-import {
-  loadActiveZipScopeSnapshot,
-  restoreStoresWhoseZipBecameActive,
-  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
-} from "@/lib/active-zip-scope";
+import { loadInScopeStoreIds } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import type { CatalogPriceObservation, CatalogRecipeRecord } from "@/lib/market-catalog-types";
 import {
@@ -92,10 +88,7 @@ export function filterRecipesForRanking(input: {
 /** Read-only helper for scripts/tests — not used on hot API paths. */
 export async function getSaleIngredientIdsForRanking(): Promise<Set<string>> {
   const pool = getDbPool();
-  const snapshot = await loadActiveZipScopeSnapshot();
-  if (snapshot.ok) {
-    await restoreStoresWhoseZipBecameActive(snapshot);
-  }
+  const inScopeStoreIds = await loadInScopeStoreIds("recipe-ranking");
   const windowSql = (await rankedPriceWindowSql(pool))
     .replaceAll("last_verified_at", "po.last_verified_at")
     .replaceAll("observed_at", "po.observed_at")
@@ -112,10 +105,11 @@ export async function getSaleIngredientIdsForRanking(): Promise<Set<string>> {
       join stores s on s.id = po.store_id
       where po.source_name like '%-weekly-ad-scrape'
         and po.sale_label is not null
-        and ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL.replaceAll("stores.", "s.")}
+        and s.id = any($1::text[])
         and ${windowSql}
         and ${ageSql}
     `,
+    [inScopeStoreIds],
   );
 
   return new Set(result.rows.map((row) => row.ingredient_id));

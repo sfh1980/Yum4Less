@@ -272,7 +272,10 @@ export async function fillActiveZipFromGroceryFile(input: {
   ]);
   const chains = groceryMergeChainsFromRegistry(registry);
 
-  const scope = await loadActiveZipScopeSnapshot();
+  const scope = await loadActiveZipScopeSnapshot(undefined, {
+    job: "grocery-file",
+    persistGuard: true,
+  });
   const places: GroceryFilePlace[] = placeResult.rows.map((row) => ({
     id: row.id,
     name: row.name,

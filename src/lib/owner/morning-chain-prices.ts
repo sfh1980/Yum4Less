@@ -5,7 +5,8 @@ import { loadCatalogStores } from "@/lib/market-catalog-repository";
 import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
-  STORE_IN_ACTIVE_ZIP_SCOPE_SQL,
+  loadInScopeStoreIds,
+  normalizeStorePostalCode,
 } from "@/lib/active-zip-scope";
 import type { MorningChainPriceFact } from "@/lib/owner/morning-report";
 import { getRankedPriceSourceKind, RANKED_PRICE_SOURCE_SQL_FILTER } from "@/lib/price-source-policy";
@@ -194,6 +195,7 @@ async function loadShopperPriceCounts(pool: ReturnType<typeof getDbPool>): Promi
   startingLaterBySource: { sourceName: string; freshCount: number }[];
 }> {
   const windowSql = await rankedPriceWindowSql(pool);
+  const inScopeStoreIds = await loadInScopeStoreIds("morning-chain-prices");
   const result = await pool.query<{
     source_name: string;
     visible_count: number;
@@ -214,13 +216,10 @@ async function loadShopperPriceCounts(pool: ReturnType<typeof getDbPool>): Promi
       from price_observations
       where in_stock = true
         and (${RANKED_PRICE_SOURCE_SQL_FILTER})
-        and store_id in (
-          select stores.id
-          from stores
-          where ${STORE_IN_ACTIVE_ZIP_SCOPE_SQL}
-        )
+        and store_id = any($1::text[])
       group by source_name
     `,
+    [inScopeStoreIds],
   );
   return {
     visibleBySource: result.rows.map((row) => ({
@@ -346,7 +345,8 @@ async function listAdmittedChains(
     if (!decision.inScope) {
       continue;
     }
-    if (store.postalCode && !activeZipCodes.includes(store.postalCode)) {
+    const zip5 = normalizeStorePostalCode(store.postalCode);
+    if (zip5 && !activeZipCodes.includes(zip5)) {
       continue;
     }
     const chain = inferStoreChainFromCatalog(store);

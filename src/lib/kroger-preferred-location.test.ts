@@ -29,6 +29,18 @@ function mockPool(rows: Array<{
       if (String(sql).includes("from active_markets")) {
         return { rows: [{ zip_code: "23111" }] };
       }
+      if (String(sql).includes("from zip_geocode_cache")) {
+        return { rows: [] };
+      }
+      if (String(sql).includes("from active_zip_scope_settings")) {
+        return { rows: [{ max_priced_drop_share: 0.2 }] };
+      }
+      if (
+        String(sql).includes("from stores") &&
+        String(sql).includes("price_observations")
+      ) {
+        return { rows: [] };
+      }
       return {
         rows: rows.map((row) => ({
           postal_code: "23111",

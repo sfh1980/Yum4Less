@@ -79,6 +79,15 @@ describe("getMarketDataSnapshot", () => {
         ) {
           return Promise.resolve({ rows: [{ zip_code: "23111" }] });
         }
+        if (sql.includes("from zip_geocode_cache")) {
+          return Promise.resolve({ rows: [] });
+        }
+        if (sql.includes("from active_zip_scope_settings")) {
+          return Promise.resolve({ rows: [{ max_priced_drop_share: 0.2 }] });
+        }
+        if (sql.includes("from stores") && sql.includes("price_observations")) {
+          return Promise.resolve({ rows: [] });
+        }
         if (sql.includes("from stores")) {
           return Promise.resolve({
             rows: [
@@ -261,6 +270,15 @@ describe("getMarketPricingContext", () => {
           !sql.includes("price_observations")
         ) {
           return Promise.resolve({ rows: [{ zip_code: "23111" }] });
+        }
+        if (sql.includes("from zip_geocode_cache")) {
+          return Promise.resolve({ rows: [] });
+        }
+        if (sql.includes("from active_zip_scope_settings")) {
+          return Promise.resolve({ rows: [{ max_priced_drop_share: 0.2 }] });
+        }
+        if (sql.includes("from stores") && sql.includes("price_observations")) {
+          return Promise.resolve({ rows: [] });
         }
         if (sql.includes("from stores")) {
           return Promise.resolve({
