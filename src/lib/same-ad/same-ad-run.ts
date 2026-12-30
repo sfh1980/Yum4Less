@@ -1,6 +1,6 @@
 import type { FlippFlyerSummary } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
 import { selectFlyersForWeeklyAdPersist } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
-import { clusterActiveZipCodes, flyerZipClusterMemberSet } from "@/lib/geo/active-zip-clusters";
+import { flyerZipClusterMemberSet } from "@/lib/geo/active-zip-clusters";
 import { pickPrimaryWeeklyAdIngestStoreForChain } from "@/lib/weekly-ad-ingestion/weekly-ad-ingest-store-priority";
 import {
   ANCHOR_PAGE_DID_NOT_FULLY_LOAD,
@@ -17,7 +17,9 @@ import {
   parkedFlyerLine,
   promotionOverlapPercent,
   rotateStoresForSample,
+  rotationChangeoverCount,
   sameAdMorningLine,
+  storeWasFullyChecked,
   type FlyerIdentity,
   type PricedItem,
   type SameAdMatch,
@@ -120,6 +122,8 @@ export async function runSameAdCheck(input: {
   touchingByZip: ReadonlyMap<string, readonly string[]>;
   fetchers: SameAdFetchers;
   samplePerGroup?: number;
+  /** From `same_ad_settings.sample_per_run`. Preferred over `samplePerGroup`. */
+  samplePerRun?: number;
   gapMs?: number;
   sleep?: (ms: number) => Promise<void>;
   /** From `same_ad_settings`. Falls back to the proposed default only when a caller omits it. */
@@ -127,6 +131,13 @@ export async function runSameAdCheck(input: {
   zipState?: ReadonlyMap<string, string>;
   /** Store ids that were fully checked last ad week. This week prefers the others. */
   priorCheckedStoreIds?: ReadonlySet<string>;
+  /** Prior same-ad rows used to rotate by wait time and to put partial pages first. */
+  history?: readonly {
+    storeId: string;
+    adWeek: string;
+    match: string;
+    detail: string | null;
+  }[];
   /**
    * Store number `resolvePublixStoreForZip(anchorZip)` returned.
    * That is the store the weekly-ad adapter fetches for the anchor ZIP.
@@ -136,7 +147,7 @@ export async function runSameAdCheck(input: {
   const started = Date.now();
   const gapMs = input.gapMs ?? 0;
   const sleep = input.sleep ?? (async () => {});
-  const samplePerGroup = input.samplePerGroup ?? DEFAULT_SAMPLE;
+  const samplePerGroup = input.samplePerRun ?? input.samplePerGroup ?? DEFAULT_SAMPLE;
   const overlapSamePercent = input.overlapSamePercent ?? DEFAULT_SAME_AD_OVERLAP_PERCENT;
   const zipState = input.zipState ?? new Map<string, string>();
   const priorCheckedStoreIds = input.priorCheckedStoreIds ?? new Set<string>();
@@ -208,10 +219,6 @@ export async function runSameAdCheck(input: {
   }
 
   if (stoppedStatus === null) {
-    const groups = clusterActiveZipCodes({
-      activeZipCodes: input.zipCodes,
-      touchingByActiveZip: input.touchingByZip,
-    });
     for (const chain of input.chains) {
       if (chain.mode !== "store_page" || stoppedStatus !== null) {
         continue;
@@ -220,12 +227,13 @@ export async function runSameAdCheck(input: {
         ...(await storePageRows({
           chain,
           stores: input.stores.filter((store) => store.chainId === chain.chainId),
-          groups,
           zipCodes: input.zipCodes,
           touchingByZip: input.touchingByZip,
           anchorZip: input.anchorZip,
           samplePerGroup,
           priorCheckedStoreIds,
+          history: input.history ?? [],
+          adWeek: input.adWeek,
           nightlyPublixStoreNumber: input.nightlyPublixStoreNumber ?? null,
           overlapSamePercent,
           read: (store) => call(() => input.fetchers.readStorePage(store, chain)),
@@ -240,9 +248,19 @@ export async function runSameAdCheck(input: {
         continue;
       }
       const admitted = input.stores.filter((store) => store.chainId === chain.chainId);
-      const sampled = [...admitted]
-        .sort((left, right) => left.id.localeCompare(right.id))
-        .slice(0, samplePerGroup);
+      const sampled = rotateStoresForSample(
+        admitted,
+        samplePerGroup,
+        priorCheckedStoreIds,
+        null,
+        rotationHintForStores(
+          admitted,
+          input.adWeek,
+          samplePerGroup,
+          input.history ?? [],
+          priorCheckedStoreIds,
+        ),
+      ).picked;
       rows.push(
         ...(await promotionRows({
           chain,
@@ -256,7 +274,12 @@ export async function runSameAdCheck(input: {
   }
 
   const summary = sameAdMorningLine({
-    clauses: morningClauses(rows, zipState, mergesByChain),
+    clauses: morningClauses(rows, zipState, mergesByChain, {
+      adWeek: input.adWeek,
+      samplePerRun: samplePerGroup,
+      history: input.history ?? [],
+      stores: input.stores,
+    }),
     stoppedStatus,
   });
   const parkedFlyerLines = parkedLines(rows);
@@ -433,12 +456,18 @@ function flippRow(
 async function storePageRows(input: {
   chain: SameAdChain;
   stores: readonly SameAdStore[];
-  groups: readonly (readonly string[])[];
   zipCodes: readonly string[];
   touchingByZip: ReadonlyMap<string, readonly string[]>;
   anchorZip: string;
   samplePerGroup: number;
   priorCheckedStoreIds: ReadonlySet<string>;
+  history: readonly {
+    storeId: string;
+    adWeek: string;
+    match: string;
+    detail: string | null;
+  }[];
+  adWeek: string;
   nightlyPublixStoreNumber: string | null;
   overlapSamePercent: number;
   read: (store: SameAdStore) => Promise<StorePageAd | { kind: "stop"; status: 403 | 429 }>;
@@ -466,34 +495,27 @@ async function storePageRows(input: {
     anchor = inCluster.find((store) => store.id === primary.id) ?? null;
   }
 
-  const universe = anchor && !input.stores.some((store) => store.id === anchor.id)
+  const preferredAnchorId = anchor?.id ?? null;
+  const universe = anchor && !input.stores.some((store) => store.id === preferredAnchorId)
     ? [anchor, ...input.stores]
     : [...input.stores];
-  const picked: SameAdStore[] = [];
-  const skipped: SameAdStore[] = [];
-  const seen = new Set<string>();
-  for (const group of input.groups) {
-    const members = new Set(group);
-    const inGroup = universe.filter((store) => members.has(store.zipCode) && !seen.has(store.id));
-    const rotation = rotateStoresForSample(
-      inGroup,
+  const rotation = rotateStoresForSample(
+    universe,
+    input.samplePerGroup,
+    input.priorCheckedStoreIds,
+    null,
+    rotationHintForStores(
+      universe,
+      input.adWeek,
       input.samplePerGroup,
+      input.history,
       input.priorCheckedStoreIds,
-      anchor && members.has(anchor.zipCode) ? anchor.id : null,
-    );
-    for (const store of rotation.picked) {
-      seen.add(store.id);
-      picked.push(store);
-    }
-    for (const store of rotation.skipped) {
-      seen.add(store.id);
-      skipped.push(store);
-    }
-  }
-  for (const store of universe) {
-    if (!seen.has(store.id)) {
-      skipped.push(store);
-    }
+    ),
+  );
+  const picked = rotation.picked;
+  const skipped = rotation.skipped;
+  if (preferredAnchorId && !picked.some((store) => store.id === preferredAnchorId)) {
+    anchor = picked[0] ?? anchor;
   }
 
   const reads = new Map<string, Exclude<StorePageAd, { kind: "stop" }>>();
@@ -743,10 +765,85 @@ function promoRow(
   };
 }
 
+function rotationHintForStores(
+  stores: readonly SameAdStore[],
+  adWeek: string,
+  samplePerRun: number,
+  history: readonly {
+    storeId: string;
+    adWeek: string;
+    match: string;
+    detail: string | null;
+  }[],
+  priorCheckedIds: ReadonlySet<string>,
+): {
+  retryFirstIds: Set<string>;
+  lastFullCheckWeek: Map<string, string>;
+  fullyCheckedInWindowIds: Set<string>;
+} {
+  const storeIds = new Set(stores.map((store) => store.id));
+  const window = rotationChangeoverCount(stores.length, samplePerRun);
+  const windowStart = shiftAdWeek(adWeek, -(window - 1) * 7);
+  const lastFullCheckWeek = new Map<string, string>();
+  const fullyCheckedInWindowIds = new Set<string>();
+  const latestByStore = new Map<string, { adWeek: string; match: string; detail: string | null }>();
+  if (history.length === 0) {
+    for (const storeId of priorCheckedIds) {
+      if (storeIds.has(storeId)) {
+        fullyCheckedInWindowIds.add(storeId);
+        lastFullCheckWeek.set(storeId, shiftAdWeek(adWeek, -7));
+      }
+    }
+  }
+  for (const row of history) {
+    if (!storeIds.has(row.storeId)) {
+      continue;
+    }
+    const previous = latestByStore.get(row.storeId);
+    if (!previous || row.adWeek > previous.adWeek) {
+      latestByStore.set(row.storeId, row);
+    }
+    if (!storeWasFullyChecked(row.match, row.detail)) {
+      continue;
+    }
+    const last = lastFullCheckWeek.get(row.storeId);
+    if (!last || row.adWeek > last) {
+      lastFullCheckWeek.set(row.storeId, row.adWeek);
+    }
+    if (row.adWeek >= windowStart) {
+      fullyCheckedInWindowIds.add(row.storeId);
+    }
+  }
+  const retryFirstIds = new Set<string>();
+  for (const [storeId, row] of latestByStore) {
+    if (row.detail === PAGE_DID_NOT_FULLY_LOAD) {
+      retryFirstIds.add(storeId);
+    }
+  }
+  return { retryFirstIds, lastFullCheckWeek, fullyCheckedInWindowIds };
+}
+
+function shiftAdWeek(adWeek: string, days: number): string {
+  const date = new Date(`${adWeek}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function morningClauses(
   rows: readonly SameAdCheckRow[],
   zipState: ReadonlyMap<string, string>,
   mergesByChain: ReadonlyMap<string, number>,
+  rotation: {
+    adWeek: string;
+    samplePerRun: number;
+    history: readonly {
+      storeId: string;
+      adWeek: string;
+      match: string;
+      detail: string | null;
+    }[];
+    stores: readonly SameAdStore[];
+  },
 ): SameAdMorningClause[] {
   const byChain = new Map<string, SameAdCheckRow[]>();
   for (const row of rows) {
@@ -771,6 +868,18 @@ function morningClauses(
       }
       zipsByGroup.set(row.groupKey, list);
     }
+    const chainStores = rotation.stores.filter((store) => store.chainId === first.chainId);
+    const rotationLine =
+      first.mode === "flipp_regional"
+        ? {}
+        : rotationCoverage({
+            chainId: first.chainId,
+            stores: chainStores,
+            rows: chainRows,
+            adWeek: rotation.adWeek,
+            samplePerRun: rotation.samplePerRun,
+            history: rotation.history,
+          });
     clauses.push({
       displayName: first.displayName,
       mode: first.mode,
@@ -784,9 +893,76 @@ function morningClauses(
       skippedStoreIds: chainRows
         .filter((row) => row.detail === SKIPPED_THIS_WEEK && row.storeId)
         .map((row) => row.storeId),
+      ...rotationLine,
     });
   }
   return clauses;
+}
+
+function rotationCoverage(input: {
+  chainId: string;
+  stores: readonly SameAdStore[];
+  rows: readonly SameAdCheckRow[];
+  adWeek: string;
+  samplePerRun: number;
+  history: readonly {
+    storeId: string;
+    adWeek: string;
+    match: string;
+    detail: string | null;
+  }[];
+}): {
+  rotationChecked: number;
+  rotationTotal: number;
+  rotationChangeovers: number;
+  rotationOverdue: boolean;
+} {
+  const total = input.stores.length;
+  const changeovers = rotationChangeoverCount(total, input.samplePerRun);
+  const windowStart = shiftAdWeek(input.adWeek, -(changeovers - 1) * 7);
+  const checked = new Set<string>();
+  const lastFull = new Map<string, string>();
+  for (const row of input.history) {
+    if (!input.stores.some((store) => store.id === row.storeId)) {
+      continue;
+    }
+    if (!storeWasFullyChecked(row.match, row.detail)) {
+      continue;
+    }
+    const previous = lastFull.get(row.storeId);
+    if (!previous || row.adWeek > previous) {
+      lastFull.set(row.storeId, row.adWeek);
+    }
+    if (row.adWeek >= windowStart) {
+      checked.add(row.storeId);
+    }
+  }
+  for (const row of input.rows) {
+    if (!row.storeId || !storeWasFullyChecked(row.match, row.detail)) {
+      continue;
+    }
+    checked.add(row.storeId);
+    lastFull.set(row.storeId, input.adWeek);
+  }
+  const overdueAfter = shiftAdWeek(input.adWeek, -changeovers * 7);
+  const priorWeeks = new Set(
+    input.history
+      .filter((row) => input.stores.some((store) => store.id === row.storeId))
+      .map((row) => row.adWeek),
+  );
+  const rotationOverdue = input.stores.some((store) => {
+    const last = lastFull.get(store.id);
+    if (last) {
+      return last < overdueAfter;
+    }
+    return priorWeeks.size >= changeovers;
+  });
+  return {
+    rotationChecked: input.stores.filter((store) => checked.has(store.id)).length,
+    rotationTotal: total,
+    rotationChangeovers: changeovers,
+    rotationOverdue,
+  };
 }
 
 function parkedLines(rows: readonly SameAdCheckRow[]): string[] {

@@ -380,6 +380,12 @@ export function migrationEffectPresent(version, db) {
           ),
         ) === 1
       );
+    case "057":
+      return (
+        db.columnExists("same_ad_settings", "sample_per_run") &&
+        db.columnExists("same_ad_settings", "page_retry_limit") &&
+        db.columnExists("same_ad_settings", "page_retry_budget_ms")
+      );
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave
       // address_line on stores while store_coverage still omits it.

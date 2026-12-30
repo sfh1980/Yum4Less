@@ -229,6 +229,16 @@ describe("migrationEffectPresent", () => {
       }),
     ).toBe(true);
     expect(
+      migrationEffectPresent("057", {
+        ...db,
+        columnExists: (table, column) =>
+          table === "same_ad_settings" &&
+          (column === "sample_per_run" ||
+            column === "page_retry_limit" ||
+            column === "page_retry_budget_ms"),
+      }),
+    ).toBe(true);
+    expect(
       migrationEffectPresent("055", {
         ...db,
         tableExists: (name) =>

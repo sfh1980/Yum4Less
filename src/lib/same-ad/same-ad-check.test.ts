@@ -8,8 +8,14 @@ import {
   pageDidNotFullyLoad,
   promotionOverlapPercent,
   rotateStoresForSample,
+  rotationChangeoverCount,
+  storeWasFullyChecked,
   zipGroupsFromTouching,
 } from "@/lib/same-ad/same-ad-group";
+import {
+  publixPageIsPartial,
+  readStorePageWithRetries,
+} from "@/lib/same-ad/same-ad-page-retry";
 import type { PricedItem } from "@/lib/same-ad/same-ad-group";
 import { sameAdMode } from "@/lib/same-ad/same-ad-mode";
 import { runSameAdCheck, type SameAdFetchers } from "@/lib/same-ad/same-ad-run";
@@ -263,7 +269,7 @@ describe("same-ad store pages and promotions", () => {
         ["23111", ["23005"]],
         ["23220", []],
       ]),
-      samplePerGroup: 1,
+      samplePerRun: 4,
       gapMs: 0,
       fetchers: {
         listFlyers: async () => ({ kind: "flyers", flyers: [] }),
@@ -287,12 +293,9 @@ describe("same-ad store pages and promotions", () => {
     expect(byId.get("publix-a")).toBe("same");
     expect(byId.get("publix-c")).toBe("different");
     expect(result.rows.find((row) => row.storeId === "publix-a")?.detail).toBeNull();
-    expect(result.rows.filter((row) => row.detail === "Skipped this week.").map((row) => row.storeId).sort()).toEqual([
-      "publix-b",
-      "publix-d",
-    ]);
+    expect(result.rows.filter((row) => row.detail === "Skipped this week.")).toEqual([]);
     expect(result.summary).toContain("Publix: 2 ad groups");
-    expect(result.summary).toContain("skipped publix-b, publix-d");
+    expect(result.summary).toContain("rotation:");
   });
 
   it("reports promotion overlap between stores", async () => {
@@ -542,7 +545,7 @@ describe("same-ad evidence from the first live run", () => {
       ],
       stores,
       touchingByZip: new Map(),
-      samplePerGroup: 2,
+      samplePerRun: 2,
       priorCheckedStoreIds: new Set(["publix-a", "publix-b"]),
       gapMs: 0,
       fetchers: {
@@ -558,8 +561,8 @@ describe("same-ad evidence from the first live run", () => {
       },
     });
     const checked = result.rows.filter((row) => row.detail !== "Skipped this week.").map((row) => row.storeId);
-    expect(checked.sort()).toEqual(["publix-a", "publix-c"]);
-    expect(result.summary).toContain("skipped publix-b, publix-d");
+    expect(checked.sort()).toEqual(["publix-c", "publix-d"]);
+    expect(result.summary).toContain("skipped publix-a, publix-b");
   });
 
   it("writes an unconfirmed Target row when the locator cannot resolve the store", async () => {
@@ -703,11 +706,288 @@ describe("ad week", () => {
     expect(pageDidNotFullyLoad([])).toBe(false);
   });
 
+  const rotationItems: PricedItem[] = Array.from({ length: 10 }, (_, index) => ({
+    name: `Item ${index + 1}`,
+    price: 1,
+  }));
+
   it("rotates toward stores that were not checked last week", () => {
     const stores = ["publix-a", "publix-b", "publix-c"].map((id) => ({ id }));
     const rotated = rotateStoresForSample(stores, 2, new Set(["publix-a", "publix-b"]), "publix-a");
     expect(rotated.picked.map((store) => store.id)).toEqual(["publix-a", "publix-c"]);
     expect(rotated.skipped.map((store) => store.id)).toEqual(["publix-b"]);
+  });
+
+  it("covers every in-scope store within N changeovers, including a timeout", async () => {
+    const stores = Array.from({ length: 11 }, (_, index) => ({
+      id: `publix-${String(index + 1).padStart(2, "0")}`,
+      chainId: "publix",
+      zipCode: "23005",
+      sourceStoreId: String(index + 1),
+    }));
+    const samplePerRun = 3;
+    const changeovers = rotationChangeoverCount(stores.length, samplePerRun);
+    expect(changeovers).toBe(4);
+    const history: { storeId: string; adWeek: string; match: string; detail: string | null }[] = [];
+    const fullyChecked = new Set<string>();
+    let timeoutOnce = true;
+    for (let step = 0; step < changeovers; step += 1) {
+      const adWeek = `2026-11-${String(4 + step * 7).padStart(2, "0")}`;
+      const result = await runSameAdCheck({
+        adWeek,
+        anchorZip: anchor,
+        zipCodes: [anchor],
+        chains: [
+          chain({
+            chainId: "publix",
+            displayName: "Publix",
+            mode: "store_page",
+            weeklyAdAdapter: "publix-weekly-ad",
+          }),
+        ],
+        stores,
+        touchingByZip: new Map(),
+        samplePerRun,
+        history,
+        gapMs: 0,
+        fetchers: {
+          listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+          readStorePage: async (store) => {
+            if (timeoutOnce && store.id === "publix-01") {
+              timeoutOnce = false;
+              return {
+                kind: "ad",
+                items: rotationItems,
+                validFrom: adWeek,
+                validThrough: adWeek,
+                fullyLoaded: false,
+              };
+            }
+            return {
+              kind: "ad",
+              items: rotationItems,
+              validFrom: adWeek,
+              validThrough: adWeek,
+              fullyLoaded: true,
+            };
+          },
+          readStorePromotions: async () => ({ kind: "missing" }),
+        },
+      });
+      for (const row of result.rows) {
+        history.push({
+          storeId: row.storeId,
+          adWeek,
+          match: row.match,
+          detail: row.detail,
+        });
+        if (storeWasFullyChecked(row.match, row.detail)) {
+          fullyChecked.add(row.storeId);
+        }
+      }
+    }
+    expect([...fullyChecked].sort()).toEqual(stores.map((store) => store.id));
+  });
+
+  it("keeps a partial page unconfirmed and puts that store first next run", async () => {
+    const stores = ["publix-a", "publix-b", "publix-c"].map((id) => ({
+      id,
+      chainId: "publix",
+      zipCode: "23005",
+      sourceStoreId: id,
+    }));
+    const first = await runSameAdCheck({
+      adWeek: "2026-12-09",
+      anchorZip: anchor,
+      zipCodes: [anchor],
+      chains: [
+        chain({
+          chainId: "publix",
+          displayName: "Publix",
+          mode: "store_page",
+          weeklyAdAdapter: "publix-weekly-ad",
+        }),
+      ],
+      stores,
+      touchingByZip: new Map(),
+      samplePerRun: 2,
+      gapMs: 0,
+      fetchers: {
+        listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+        readStorePage: async (store) => ({
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-09",
+          validThrough: "2026-12-15",
+          fullyLoaded: store.id !== "publix-a",
+        }),
+        readStorePromotions: async () => ({ kind: "missing" }),
+      },
+    });
+    expect(first.rows.find((row) => row.storeId === "publix-a")).toMatchObject({
+      match: "unconfirmed",
+      detail: PAGE_DID_NOT_FULLY_LOAD,
+    });
+    expect(first.rows.find((row) => row.storeId === "publix-a")?.match).not.toBe("same");
+
+    const second = await runSameAdCheck({
+      adWeek: "2026-12-16",
+      anchorZip: anchor,
+      zipCodes: [anchor],
+      chains: [
+        chain({
+          chainId: "publix",
+          displayName: "Publix",
+          mode: "store_page",
+          weeklyAdAdapter: "publix-weekly-ad",
+        }),
+      ],
+      stores,
+      touchingByZip: new Map(),
+      samplePerRun: 2,
+      history: first.rows.map((row) => ({
+        storeId: row.storeId,
+        adWeek: "2026-12-09",
+        match: row.match,
+        detail: row.detail,
+      })),
+      gapMs: 0,
+      fetchers: {
+        listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+        readStorePage: async () => ({
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-16",
+          validThrough: "2026-12-22",
+          fullyLoaded: true,
+        }),
+        readStorePromotions: async () => ({ kind: "missing" }),
+      },
+    });
+    const checked = second.rows
+      .filter((row) => row.detail !== "Skipped this week.")
+      .map((row) => row.storeId);
+    expect(checked[0]).toBe("publix-a");
+  });
+
+  it("retries a partial page and never treats the leftover partial as same", async () => {
+    let reads = 0;
+    const result = await readStorePageWithRetries({
+      retryLimit: 2,
+      budgetMs: 45_000,
+      read: async () => {
+        reads += 1;
+        return {
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-09",
+          validThrough: "2026-12-15",
+          fullyLoaded: reads > 1,
+        };
+      },
+    });
+    expect(reads).toBe(2);
+    expect(result).toMatchObject({ kind: "ad", fullyLoaded: true });
+    expect(publixPageIsPartial([{ stop: "max-wait", cards: 4 }])).toBe(true);
+    expect(publixPageIsPartial([])).toBe(true);
+    expect(storeWasFullyChecked("same", PAGE_DID_NOT_FULLY_LOAD)).toBe(false);
+  });
+
+  it("prints the morning rotation line and marks an overdue store", async () => {
+    const stores = ["publix-a", "publix-b", "publix-c"].map((id) => ({
+      id,
+      chainId: "publix",
+      zipCode: "23005",
+      sourceStoreId: id,
+    }));
+    const result = await runSameAdCheck({
+      adWeek: "2026-12-23",
+      anchorZip: anchor,
+      zipCodes: [anchor],
+      chains: [
+        chain({
+          chainId: "publix",
+          displayName: "Publix",
+          mode: "store_page",
+          weeklyAdAdapter: "publix-weekly-ad",
+        }),
+      ],
+      stores,
+      touchingByZip: new Map(),
+      samplePerRun: 1,
+      history: [
+        {
+          storeId: "publix-a",
+          adWeek: "2026-12-02",
+          match: "same",
+          detail: null,
+        },
+        {
+          storeId: "publix-a",
+          adWeek: "2026-12-09",
+          match: "same",
+          detail: null,
+        },
+        {
+          storeId: "publix-a",
+          adWeek: "2026-12-16",
+          match: "same",
+          detail: null,
+        },
+        {
+          storeId: "publix-b",
+          adWeek: "2026-12-02",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+        {
+          storeId: "publix-b",
+          adWeek: "2026-12-09",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+        {
+          storeId: "publix-b",
+          adWeek: "2026-12-16",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+        {
+          storeId: "publix-c",
+          adWeek: "2026-12-02",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+        {
+          storeId: "publix-c",
+          adWeek: "2026-12-09",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+        {
+          storeId: "publix-c",
+          adWeek: "2026-12-16",
+          match: "unconfirmed",
+          detail: "Skipped this week.",
+        },
+      ],
+      gapMs: 0,
+      fetchers: {
+        listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+        readStorePage: async () => ({
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-23",
+          validThrough: "2026-12-29",
+          fullyLoaded: true,
+        }),
+        readStorePromotions: async () => ({ kind: "missing" }),
+      },
+    });
+    expect(result.summary).toContain(
+      "rotation: 2 of 3 stores checked in the last 3 changeovers",
+    );
+    expect(result.summary).toContain("rotation overdue");
   });
 
   it("keeps touching ZIPs as a candidate group only", () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getDbPool } from "@/lib/db";
 import type { SameAdCheckRow, SameAdRunResult } from "@/lib/same-ad/same-ad-run";
-import type { SameAdMatch } from "@/lib/same-ad/same-ad-group";
+import { storeWasFullyChecked, type SameAdMatch } from "@/lib/same-ad/same-ad-group";
 
 export function isMissingSameAdSchema(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -161,35 +161,114 @@ export function countCheckRows(rows: readonly SameAdCheckRow[]): number {
   return rows.length;
 }
 
-/** The overlap percent at or above which two ads are the same content. Migration 051. */
-export async function loadSameAdOverlapThreshold(): Promise<number> {
-  const result = await getDbPool().query<{ overlap_same_percent: string | number }>(
+export type SameAdSettings = {
+  overlapSamePercent: number;
+  samplePerRun: number;
+  pageRetryLimit: number;
+  pageRetryBudgetMs: number;
+};
+
+export type SameAdHistoryRow = {
+  storeId: string;
+  adWeek: string;
+  match: string;
+  detail: string | null;
+};
+
+/** Overlap cutoff, sample cap, and Publix retry budget. Migrations 051 and 057. */
+export async function loadSameAdSettings(): Promise<SameAdSettings> {
+  const result = await getDbPool().query<{
+    overlap_same_percent: string | number;
+    sample_per_run: string | number;
+    page_retry_limit: string | number;
+    page_retry_budget_ms: string | number;
+  }>(
     `
-      select overlap_same_percent
+      select
+        overlap_same_percent,
+        sample_per_run,
+        page_retry_limit,
+        page_retry_budget_ms
       from same_ad_settings
       where id = 'default'
     `,
   );
-  const value = Number(result.rows[0]?.overlap_same_percent);
-  if (!Number.isFinite(value) || value < 0 || value > 100) {
+  const row = result.rows[0];
+  const overlapSamePercent = Number(row?.overlap_same_percent);
+  const samplePerRun = Number(row?.sample_per_run);
+  const pageRetryLimit = Number(row?.page_retry_limit);
+  const pageRetryBudgetMs = Number(row?.page_retry_budget_ms);
+  if (!Number.isFinite(overlapSamePercent) || overlapSamePercent < 0 || overlapSamePercent > 100) {
     throw new Error(
       "same_ad_settings.overlap_same_percent is missing. Apply migration 051.",
     );
   }
-  return value;
+  if (!Number.isInteger(samplePerRun) || samplePerRun < 1 || samplePerRun > 20) {
+    throw new Error("same_ad_settings.sample_per_run is missing. Apply migration 057.");
+  }
+  if (!Number.isInteger(pageRetryLimit) || pageRetryLimit < 0 || pageRetryLimit > 5) {
+    throw new Error("same_ad_settings.page_retry_limit is missing. Apply migration 057.");
+  }
+  if (
+    !Number.isInteger(pageRetryBudgetMs) ||
+    pageRetryBudgetMs < 1000 ||
+    pageRetryBudgetMs > 180000
+  ) {
+    throw new Error(
+      "same_ad_settings.page_retry_budget_ms is missing. Apply migration 057.",
+    );
+  }
+  return { overlapSamePercent, samplePerRun, pageRetryLimit, pageRetryBudgetMs };
 }
 
-/** Stores whose page or promotions were actually compared last ad week. Skips are not included. */
+/** The overlap percent at or above which two ads are the same content. Migration 051. */
+export async function loadSameAdOverlapThreshold(): Promise<number> {
+  return (await loadSameAdSettings()).overlapSamePercent;
+}
+
+/** Stores whose page or promotions were fully compared last ad week. Skips and partial pages are not included. */
 export async function loadPriorCheckedStoreIds(adWeek: string): Promise<string[]> {
-  const result = await getDbPool().query<{ store_id: string }>(
+  const result = await getDbPool().query<{ store_id: string; match_vs_anchor: string; detail: string | null }>(
     `
-      select distinct store_id
+      select distinct store_id, match_vs_anchor, detail
       from same_ad_checks
       where ad_week = $1::date - 7
         and store_id <> ''
-        and match_vs_anchor <> 'unconfirmed'
     `,
     [adWeek],
   );
-  return result.rows.map((row) => row.store_id).filter(Boolean);
+  return result.rows
+    .filter((row) => storeWasFullyChecked(row.match_vs_anchor, row.detail))
+    .map((row) => row.store_id)
+    .filter(Boolean);
+}
+
+/** Recent store-page and promotion rows, newest first, for rotation. */
+export async function loadSameAdHistory(adWeek: string, weeks = 16): Promise<SameAdHistoryRow[]> {
+  const result = await getDbPool().query<{
+    store_id: string;
+    ad_week: string;
+    match_vs_anchor: string;
+    detail: string | null;
+  }>(
+    `
+      select
+        store_id,
+        ad_week::text as ad_week,
+        match_vs_anchor,
+        detail
+      from same_ad_checks
+      where store_id <> ''
+        and ad_week < $1::date
+        and ad_week >= $1::date - ($2::int * 7)
+      order by ad_week desc, store_id
+    `,
+    [adWeek, weeks],
+  );
+  return result.rows.map((row) => ({
+    storeId: row.store_id,
+    adWeek: row.ad_week.slice(0, 10),
+    match: row.match_vs_anchor,
+    detail: row.detail,
+  }));
 }

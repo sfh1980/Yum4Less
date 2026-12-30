@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getDbPool } from "@/lib/db";
 import {
   loadSameAdOverlapThreshold,
+  loadSameAdSettings,
   saveSameAdRun,
   loadLatestSameAdReport,
 } from "@/lib/same-ad/same-ad-repository";
@@ -39,6 +40,12 @@ const result: SameAdRunResult = {
 describe("same-ad save", () => {
   it("reads the overlap cutoff from the database", async () => {
     expect(await loadSameAdOverlapThreshold()).toBe(90);
+    expect(await loadSameAdSettings()).toMatchObject({
+      overlapSamePercent: 90,
+      samplePerRun: 3,
+      pageRetryLimit: 2,
+      pageRetryBudgetMs: 45000,
+    });
   });
 
   afterAll(async () => {

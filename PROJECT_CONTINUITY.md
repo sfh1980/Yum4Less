@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-29, Publix same-ad rotation on ZIP+4 and Walmart stack)
+
+**This slice (branch `feat/publix-same-ad-rotation`, not on yum4less.com):** The same-ad sample now rotates across in-scope stores by wait time. A skipped or partial page is not treated as checked. A partial Publix page is retried within `same_ad_settings.page_retry_limit` and `page_retry_budget_ms`, stays unconfirmed if it is still partial, and is first on the next run. The per-run cap is `same_ad_settings.sample_per_run` (migration `057`). N is `ceil(in-scope stores / sample_per_run)`. The morning line is `rotation: X of Y stores checked in the last N changeovers`. An in-scope store unchecked for more than N changeovers is Needs you. Out-of-scope Publix rows are already excluded by the active-ZIP rule, including ZIP+4 and a blank postal code that falls back to the saved outline. `owner_price_approved` was not changed. Stacked on `feat/reenable-walmart` after ZIP+4, outline fallback, the 20% mass-drop guard (`055`), and Walmart unpark (`056`). `npm test` **1768/1768**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-29, Walmart re-enabled on ZIP+4 and outline fallback)
 
 **This slice (branch `feat/reenable-walmart`, not on yum4less.com):** Migration `056` reverses `048`. Walmart is shopper-ranked, settings-selectable, and not promotion-blocked. `sale_discovery_strategy` stays `hybrid`. Graduation starts fail-soft: `price_graduated` false and `priced_good_nights` 0, with an ungraduated `anchor` group row. The night fetches Walmart through the shared active-ZIP scope rule and the ad-group planner. Charlotte `28269` stays waiting for approval. The retailer page is requested again when Flipp is empty, because Walmart is shopper-ranked. The morning note drops the parked “consider turning it back on” line for Walmart and prints the same ad-group line as the other chains. A missing flyer is `no flyer listed` and Needs you. Target stays parked. `owner_price_approved` was not changed. Stacked on `feat/active-zip-scope` after ZIP+4, blank-postal outline fallback, and the 20% mass-drop guard (`055`). `npm test` **1763/1763**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture ingest priced Walmart. No live retailer request. A pass is not more dinners.
@@ -168,7 +172,7 @@ The Tuesday visible-row drop is the opening purge (verification older than 24 ho
 
 **Hosting:** Self-hosted TrueNAS SCALE — **Custom App `yum4less` (`db`+`app`+`ingest`) healthy**; **Watchtower** sibling up; **Cloudflare Tunnel** live at **`https://yum4less.com/`** (LAN `:3000` remains). Images on **`:homelab`**. Wizard shopper UI is on **`master`**. Market-admission ingest image is on the box (worker drain 2026-08-30). Rollback: **`backup/settings-ui-plus-catalog`** (`38bad3a`, Settings-first + catalog) or older **`backup/pre-catalog-expansion-live`** / **`:800c450`**. Watchtower still does **not** migrate by itself. Live ledger (owner paste **2026-10-22**, newest five rows): **`040`** `applied_at` **2026-10-21 07:00:02Z**, **`039`** **2026-10-13 07:00:02Z**, **`038`** **2026-10-03 07:00:02Z**, **`037`** **2026-09-30 07:00:02Z**, **`036`** **2026-09-26 07:00:03Z**. Older paste **2026-09-14** had **`024`** through **`031`**. New `db/init` files apply at **3am** ingest prep; hand `npm run db:migrate` on `yum4less-ingest` if you need them sooner.
 
-**Production-ranked focus:** **Kroger-family banners, Aldi, Publix, Food Lion, Walmart, and Whole Foods** when daily ingest and promotion gates pass. **Dollar General** dinner totals only when it is the only shopper-ranked grocer nearby. **Lidl** dinner totals use a ZIP weekly ad, not that store. Same floors for every ranked banner. **Walmart** is ranked again (`056`) and stays fail-soft until three priced nights. **Target** is map context (`052`). Missing estimates stay map context with an honest reason — not a permanent block. **BJ's** stays map/context. **Walmart yield plan closed** (Flipp + `/owner` review) — not a coupon/checkout path. Live ledger through **`040`** (owner paste **2026-10-22**). **`056`** is in the repo and not on live until ingest migrate. **`036`** applied **2026-09-26 07:00:03Z**.
+**Production-ranked focus:** **Kroger-family banners, Aldi, Publix, Food Lion, Walmart, and Whole Foods** when daily ingest and promotion gates pass. **Dollar General** dinner totals only when it is the only shopper-ranked grocer nearby. **Lidl** dinner totals use a ZIP weekly ad, not that store. Same floors for every ranked banner. **Walmart** is ranked again (`056`) and stays fail-soft until three priced nights. **Target** is map context (`052`). Missing estimates stay map context with an honest reason — not a permanent block. **BJ's** stays map/context. **Walmart yield plan closed** (Flipp + `/owner` review) — not a coupon/checkout path. Live ledger through **`040`** (owner paste **2026-10-22**). **`055`**, **`056`**, and **`057`** are in the repo and not on live until ingest migrate. **`036`** applied **2026-09-26 07:00:03Z**.
 
 **Owner ingest path:** `npm run setup:local` / `ingest:weekly-ads:scheduled` runs **map-catalog → weekly-ad → provider sync → TheMealDB** when `GEOCODIO_API_KEY` + Kroger credentials set. Fixture ingest requires `CI=true`, Vitest (`NODE_ENV=test`), or aligned `DATABASE_URL` + `DATABASE_URL_TEST`. Map-catalog fixtures write `fixture-osm-*` / `yum4less-map-fixture` only — never live Overpass identity.
 
@@ -476,6 +480,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-29 — Publix same-ad rotation on the ZIP+4 and Walmart stack
+
+**Theme:** The same-ad check kept skipping nearly the same Publix stores. The sample sorted by store id, treated only last week as history, and re-picked stores whose pages stayed unconfirmed. This branch now sits on the 2026-12-29 ZIP+4, outline-fallback, and Walmart restack.
+
+**Shipped:** Rotation prefers a partial page from the last run, then the store that has waited longest without a full check. Only in-scope stores are sampled. Migration `057` stores the per-run cap and the Publix retry count and time budget in `same_ad_settings`. A section that stops at max-wait or returns no cards is retried inside that budget. A page that is still partial stays unconfirmed and is never counted as same. The morning note prints `rotation: X of Y stores checked in the last N changeovers` and marks Needs you when a store has gone more than N changeovers without a full check.
+
+**Limits:** Branch `feat/publix-same-ad-rotation`, stacked on `feat/reenable-walmart`. Not on yum4less.com. The live NAS check was not re-run here. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1768/1768** (292 files). `npm run test:integration:reset` **94/94** (31 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture ingest synced 5 Publix rows for `publix-1626` and 7 Walmart rows for `walmart-rocketts`.
 
 ### 2026-12-29 — Walmart is ranked again on the ZIP+4 and outline-fallback stack
 
@@ -4013,6 +4027,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 | Date | Decision | Status |
 |------|----------|--------|
 | 2026-12-29 | **ZIP+4 and a blank postal code still use the active-ZIP rule.** Compare the first 5 digits of `^\d{5}(-\d{4})?$`. A blank postal code falls back to the saved outline. A missing outline is Needs you, not a silent drop. If a job would drop more than 20% of stores priced in the last 2 days, keep them and name the job. | **Active** (narrows the 2026-12-26 active-ZIP row) |
+| 2026-12-26 | **Same-ad rotation covers every in-scope store.** The sample is ordered by wait time, not store id. A skipped or partial page is not a completed check. The per-run cap, retry count, and retry budget live in `same_ad_settings` (`057`). N is `ceil(in-scope stores / cap)`. A partial page stays unconfirmed, is retried within the budget, and goes first next run. The morning note prints the rotation count and marks Needs you when a store waits more than N changeovers. | **Active** |
 | 2026-12-26 | **Re-enable Walmart now that Flipp carries it again.** `056` reverses `048`: ranked, settings-selectable, promotion not blocked, `hybrid` kept. Graduation starts fail-soft until three priced nights. The night uses the shared active-ZIP scope rule and the ad-group fetch. An unapproved ZIP stays waiting. The morning note shows Walmart like the other chains. A missing flyer is Needs you. Target stays parked. | **Active** (supersedes the 2026-12-03 park row) |
 | 2026-12-26 | **A store is in scope only when its postal code is an active ZIP.** `decideStoreActiveZipScope` is the only store-scope rule. No radius widening. Missing postal code, missing coordinates, or a failed `active_markets` read is out of scope. Hidden rows (`out_of_scope_at`) come back when that ZIP is active. Out-of-scope cleanup hides a reusable chain id and deletes noise. Prices are never moved. `ingest_miles` is not a store-scope test. | **Active** (narrowed 2026-12-29 for ZIP+4 and blank postal codes) |
 | 2026-12-21 | **Vite is pinned at 8.3.7, and parse5 is pinned at 8.1.1, so the image can publish.** `vite` `8.3.4` is inside `GHSA-p4f5-76q4-ffq7` (`>=8.3.0 <8.3.7`). `parse5` `8.0.1` is inside `GHSA-wp8c-jm64-5g84` (`>=7.0.0 <8.1.1`). `jsdom` stays `29.1.1` because the parent that asks for `parse5` `^8.1.1` needs Node `^22.22.2`. `next` stays `15.5.29`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the vite `8.3.4` pin in the 2026-10-20 row) |
@@ -4237,6 +4252,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (Publix same-ad rotation on ZIP+4 stack) | 2026-12-29 | **1768/1768** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-29 | **94/94** pass (31 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-29 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-29 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-29 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (Walmart re-enabled on ZIP+4 stack) | 2026-12-29 | **1763/1763** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |

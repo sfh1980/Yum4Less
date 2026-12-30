@@ -119,6 +119,19 @@ describe("morning report", () => {
     expect(note.needsAttention).toBe(false);
   });
 
+  it("asks for attention when a same-ad rotation is overdue", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      sameAdLines: [
+        "Same-ad check: Publix: 1 ad group (1 VA); same 1, different 0, missing 0, unconfirmed 2; 0 different id, same content; skipped publix-c; rotation: 2 of 3 stores checked in the last 3 changeovers; rotation overdue.",
+      ],
+    });
+    expect(note.body).toContain(
+      "rotation: 2 of 3 stores checked in the last 3 changeovers",
+    );
+    expect(note.needsAttention).toBe(true);
+  });
+
   it("uses the New York calendar date", () => {
     expect(morningReportDate(new Date("2026-10-12T03:30:00Z"))).toBe("2026-10-11");
     expect(morningReportDate(new Date("2026-10-12T16:00:00Z"))).toBe("2026-10-12");

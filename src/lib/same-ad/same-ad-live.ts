@@ -14,7 +14,12 @@ import { resolvePublixStoreForZip } from "@/lib/weekly-ad-ingestion/publix-weekl
 import { fetchTargetWeeklyAdPromotionPayloads } from "@/lib/weekly-ad-ingestion/target-weekly-ad-fetcher";
 import { resolveTargetStoreForZip } from "@/lib/weekly-ad-ingestion/target-weekly-ad-store";
 import { fetchWholeFoodsSalesFlyerHtml } from "@/lib/weekly-ad-ingestion/whole-foods-weekly-ad-fetcher";
-import { pageDidNotFullyLoad, retailerStoreNumber } from "@/lib/same-ad/same-ad-group";
+import { retailerStoreNumber } from "@/lib/same-ad/same-ad-group";
+import {
+  publixPageIsPartial,
+  readStorePageWithRetries,
+} from "@/lib/same-ad/same-ad-page-retry";
+import { loadSameAdSettings } from "@/lib/same-ad/same-ad-repository";
 import { readSameAdHttp, SameAdBlockedError } from "@/lib/same-ad/same-ad-http";
 import type {
   FlyerItemsRead,
@@ -106,29 +111,38 @@ async function readPublixPage(store: SameAdStore): Promise<StorePageAd> {
     return { kind: "missing" };
   }
   try {
-    const page = await fetchPublixWeeklyAdPage({
-      url: buildPublixWeeklyAdUrl({ zipCode: store.zipCode }),
-      storeCookie: cookie,
-      zipCode: store.zipCode,
+    const settings = await loadSameAdSettings();
+    return await readStorePageWithRetries({
+      retryLimit: settings.pageRetryLimit,
+      budgetMs: settings.pageRetryBudgetMs,
+      read: async () => {
+        const page = await fetchPublixWeeklyAdPage({
+          url: buildPublixWeeklyAdUrl({ zipCode: store.zipCode }),
+          storeCookie: cookie,
+          zipCode: store.zipCode,
+          sectionRetryLimit: settings.pageRetryLimit,
+          sectionRetryBudgetMs: settings.pageRetryBudgetMs,
+        });
+        if (page.gotoStatus === 403 || page.gotoStatus === 429) {
+          throw new SameAdBlockedError(page.gotoStatus);
+        }
+        const offers = parsePublixWeeklyAd({
+          html: page.html,
+          networkJsonBodies: page.networkJsonBodies,
+        });
+        const fullyLoaded = !publixPageIsPartial(page.sectionLogs);
+        if (offers.length === 0 && fullyLoaded) {
+          return { kind: "missing" };
+        }
+        return {
+          kind: "ad",
+          items: offers.map((offer) => ({ name: offer.productName, price: offer.price })),
+          validFrom: offers.find((offer) => offer.validFrom)?.validFrom ?? null,
+          validThrough: offers.find((offer) => offer.validThrough)?.validThrough ?? null,
+          fullyLoaded,
+        };
+      },
     });
-    if (page.gotoStatus === 403 || page.gotoStatus === 429) {
-      throw new SameAdBlockedError(page.gotoStatus);
-    }
-    const offers = parsePublixWeeklyAd({
-      html: page.html,
-      networkJsonBodies: page.networkJsonBodies,
-    });
-    const fullyLoaded = !pageDidNotFullyLoad(page.sectionLogs);
-    if (offers.length === 0 && fullyLoaded) {
-      return { kind: "missing" };
-    }
-    return {
-      kind: "ad",
-      items: offers.map((offer) => ({ name: offer.productName, price: offer.price })),
-      validFrom: offers.find((offer) => offer.validFrom)?.validFrom ?? null,
-      validThrough: offers.find((offer) => offer.validThrough)?.validThrough ?? null,
-      fullyLoaded,
-    };
   } catch (error) {
     if (error instanceof SameAdBlockedError) {
       return { kind: "stop", status: error.status };
