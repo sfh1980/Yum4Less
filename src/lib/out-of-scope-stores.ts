@@ -1,4 +1,4 @@
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
@@ -8,7 +8,7 @@ import { getDbPool } from "@/lib/db";
 import { getDistanceMiles } from "@/lib/geo-distance";
 import { isOsmGroceryCatalogId } from "@/lib/grocery-file-same-chain-merge";
 
-export type OutOfScopeDecision = "HIDE" | "DELETE";
+export type OutOfScopeDecision = "HIDE" | "DELETE" | "BLOCKED";
 
 export type OutOfScopeStorePlan = {
   id: string;
@@ -20,6 +20,18 @@ export type OutOfScopeStorePlan = {
   reason: string;
   priceRows: number;
   foreignKeyRefs: string;
+  identityRowsToRemove: number;
+  aliasRowsToRemove: number;
+  keptIdentityNotes: string[];
+  blockedTable: string | null;
+};
+
+export type ApplyOutOfScopeStorePlanResult = {
+  applied: boolean;
+  hidden: number;
+  deleted: number;
+  skipped: OutOfScopeStorePlan[];
+  blocked: OutOfScopeStorePlan[];
 };
 
 type StorePlanRow = {
@@ -36,7 +48,32 @@ type StorePlanRow = {
   alias_refs: number;
 };
 
+type Queryable = Pool | PoolClient;
+
+type StoreForeignKey = {
+  tableName: string;
+  columnName: string;
+};
+
+type IdentityCleanupPlan = {
+  identityRowsToRemove: number;
+  aliasRowsToRemove: number;
+  keptIdentityNotes: string[];
+  identitiesToDelete: string[];
+  identitiesToKeep: Array<{
+    identityId: string;
+    remainingStoreId: string | null;
+    rePointCanonical: boolean;
+  }>;
+};
+
 const USABLE_SOURCE_ID = /^(?:kroger|publix|aldi|target|walmart|harris-teeter)-/i;
+const SAFE_SQL_IDENT = /^[a-z_][a-z0-9_]*$/;
+const HANDLED_STORE_FK_TABLES = new Set([
+  "price_observations",
+  "store_identities",
+  "store_identity_aliases",
+]);
 
 export function chainFromStoreId(id: string, sourceName: string | null): string {
   const prefix = id.split("-")[0]?.trim();
@@ -67,7 +104,7 @@ export function decideOutOfScopeAction(input: {
   id: string;
   sourceStoreId: string | null;
   duplicateOf: string | null;
-}): { decision: OutOfScopeDecision; reason: string } {
+}): { decision: "HIDE" | "DELETE"; reason: string } {
   if (input.duplicateOf) {
     return {
       decision: "DELETE",
@@ -108,6 +145,174 @@ function nearestActiveZip(
   return best?.zipCode ?? markets[0]?.zipCode ?? null;
 }
 
+function quoteSqlIdent(name: string): string {
+  if (!SAFE_SQL_IDENT.test(name)) {
+    throw new Error(`Refusing unsafe SQL identifier ${name}`);
+  }
+  return `"${name}"`;
+}
+
+export async function listStoreForeignKeys(
+  db: Queryable = getDbPool(),
+): Promise<StoreForeignKey[]> {
+  const result = await db.query<{ table_name: string; column_name: string }>(
+    `
+      select
+        kcu.table_name,
+        kcu.column_name
+      from information_schema.table_constraints as tc
+      join information_schema.key_column_usage as kcu
+        on tc.constraint_catalog = kcu.constraint_catalog
+       and tc.constraint_schema = kcu.constraint_schema
+       and tc.constraint_name = kcu.constraint_name
+      join information_schema.referential_constraints as rc
+        on tc.constraint_catalog = rc.constraint_catalog
+       and tc.constraint_schema = rc.constraint_schema
+       and tc.constraint_name = rc.constraint_name
+      join information_schema.key_column_usage as ccu
+        on rc.unique_constraint_catalog = ccu.constraint_catalog
+       and rc.unique_constraint_schema = ccu.constraint_schema
+       and rc.unique_constraint_name = ccu.constraint_name
+       and ccu.ordinal_position = kcu.position_in_unique_constraint
+      where tc.constraint_type = 'FOREIGN KEY'
+        and ccu.table_schema = 'public'
+        and ccu.table_name = 'stores'
+        and ccu.column_name = 'id'
+      order by kcu.table_name, kcu.column_name
+    `,
+  );
+  return result.rows.map((row) => ({
+    tableName: row.table_name,
+    columnName: row.column_name,
+  }));
+}
+
+async function countForeignKeyRefs(
+  db: Queryable,
+  tableName: string,
+  columnName: string,
+  storeId: string,
+): Promise<number> {
+  const result = await db.query<{ n: number }>(
+    `select count(*)::int as n from ${quoteSqlIdent(tableName)} where ${quoteSqlIdent(columnName)} = $1`,
+    [storeId],
+  );
+  return result.rows[0]?.n ?? 0;
+}
+
+async function planIdentityCleanup(
+  db: Queryable,
+  storeId: string,
+): Promise<IdentityCleanupPlan> {
+  const aliases = await db.query<{ n: number }>(
+    `select count(*)::int as n from store_identity_aliases where store_id = $1`,
+    [storeId],
+  );
+  const aliasRowsToRemove = aliases.rows[0]?.n ?? 0;
+
+  const identities = await db.query<{ id: string; canonical_store_id: string }>(
+    `
+      select id, canonical_store_id
+      from store_identities
+      where canonical_store_id = $1
+         or id in (
+           select identity_id
+           from store_identity_aliases
+           where store_id = $1
+         )
+      order by id
+    `,
+    [storeId],
+  );
+
+  const identitiesToDelete: string[] = [];
+  const identitiesToKeep: IdentityCleanupPlan["identitiesToKeep"] = [];
+  const keptIdentityNotes: string[] = [];
+
+  for (const identity of identities.rows) {
+    const linked = await db.query<{ store_id: string }>(
+      `
+        select distinct store_id
+        from (
+          select canonical_store_id as store_id
+          from store_identities
+          where id = $1
+          union
+          select store_id
+          from store_identity_aliases
+          where identity_id = $1
+            and store_id is not null
+        ) as linked_stores
+        where store_id <> $2
+        order by store_id
+      `,
+      [identity.id, storeId],
+    );
+    const remainingStoreIds = linked.rows.map((row) => row.store_id);
+    if (remainingStoreIds.length === 0) {
+      identitiesToDelete.push(identity.id);
+      continue;
+    }
+    const remainingStoreId = remainingStoreIds[0] ?? null;
+    const rePointCanonical = identity.canonical_store_id === storeId;
+    identitiesToKeep.push({
+      identityId: identity.id,
+      remainingStoreId,
+      rePointCanonical,
+    });
+    if (rePointCanonical && remainingStoreId) {
+      keptIdentityNotes.push(
+        `kept identity ${identity.id}; unlinked this store; re-pointed canonical to ${remainingStoreId}`,
+      );
+    } else {
+      keptIdentityNotes.push(
+        `kept identity ${identity.id}; unlinked this store`,
+      );
+    }
+  }
+
+  return {
+    identityRowsToRemove: identitiesToDelete.length,
+    aliasRowsToRemove,
+    keptIdentityNotes,
+    identitiesToDelete,
+    identitiesToKeep,
+  };
+}
+
+async function inspectDeleteBlock(
+  db: Queryable,
+  storeId: string,
+  foreignKeys: readonly StoreForeignKey[],
+): Promise<{ blockedTable: string | null; priceRows: number }> {
+  const priceRows = await countForeignKeyRefs(
+    db,
+    "price_observations",
+    "store_id",
+    storeId,
+  );
+  if (priceRows > 0) {
+    return { blockedTable: "price_observations", priceRows };
+  }
+
+  for (const foreignKey of foreignKeys) {
+    if (HANDLED_STORE_FK_TABLES.has(foreignKey.tableName)) {
+      continue;
+    }
+    const refs = await countForeignKeyRefs(
+      db,
+      foreignKey.tableName,
+      foreignKey.columnName,
+      storeId,
+    );
+    if (refs > 0) {
+      return { blockedTable: foreignKey.tableName, priceRows };
+    }
+  }
+
+  return { blockedTable: null, priceRows };
+}
+
 export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
   const snapshot = await loadActiveZipScopeSnapshot(undefined, {
     job: "out-of-scope-cleanup",
@@ -117,7 +322,7 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
     throw new Error(`Cannot plan out-of-scope stores: ${snapshot.reason}`);
   }
   const pool = getDbPool();
-  const [stores, markets] = await Promise.all([
+  const [stores, markets, foreignKeys] = await Promise.all([
     pool.query<StorePlanRow>(
       `
         select
@@ -148,6 +353,7 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
         order by zip_code
       `,
     ),
+    listStoreForeignKeys(pool),
   ]);
 
   const marketPins = markets.rows.map((row) => ({
@@ -192,7 +398,9 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
       sourceStoreId: row.source_store_id,
       duplicateOf,
     });
-    plans.push({
+    const priceRows = Number(row.price_rows) || 0;
+    const foreignKeyRefs = `price_observations=${row.price_rows}; store_identities=${row.identity_refs}; store_identity_aliases=${row.alias_refs}`;
+    const base = {
       id: row.id,
       name: row.name,
       chain: chainFromStoreId(row.id, row.source_name),
@@ -201,10 +409,49 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
         { latitude: Number(row.latitude), longitude: Number(row.longitude) },
         marketPins,
       ),
-      decision: action.decision,
       reason: `${action.reason}; ${decision.reason}`,
-      priceRows: Number(row.price_rows) || 0,
-      foreignKeyRefs: `price_observations=${row.price_rows}; store_identities=${row.identity_refs}; store_identity_aliases=${row.alias_refs}`,
+      priceRows,
+      foreignKeyRefs,
+    };
+
+    if (action.decision === "HIDE") {
+      plans.push({
+        ...base,
+        decision: "HIDE",
+        identityRowsToRemove: 0,
+        aliasRowsToRemove: 0,
+        keptIdentityNotes: [],
+        blockedTable: null,
+      });
+      continue;
+    }
+
+    const block = await inspectDeleteBlock(pool, row.id, foreignKeys);
+    if (block.blockedTable) {
+      plans.push({
+        ...base,
+        decision: "BLOCKED",
+        priceRows: block.priceRows,
+        identityRowsToRemove: 0,
+        aliasRowsToRemove: 0,
+        keptIdentityNotes: [],
+        blockedTable: block.blockedTable,
+        reason:
+          block.blockedTable === "price_observations"
+            ? `${base.reason}; refusing delete because ${block.priceRows} price row(s) are still on that store`
+            : `${base.reason}; remaining reference in ${block.blockedTable}`,
+      });
+      continue;
+    }
+
+    const identityCleanup = await planIdentityCleanup(pool, row.id);
+    plans.push({
+      ...base,
+      decision: "DELETE",
+      identityRowsToRemove: identityCleanup.identityRowsToRemove,
+      aliasRowsToRemove: identityCleanup.aliasRowsToRemove,
+      keptIdentityNotes: identityCleanup.keptIdentityNotes,
+      blockedTable: null,
     });
   }
   return plans;
@@ -229,7 +476,7 @@ function findDuplicateKeeper(
 }
 
 export function formatOutOfScopeStoreLine(plan: OutOfScopeStorePlan): string {
-  return [
+  const parts = [
     plan.decision,
     plan.id,
     plan.name,
@@ -239,23 +486,78 @@ export function formatOutOfScopeStoreLine(plan: OutOfScopeStorePlan): string {
     plan.reason,
     `price rows ${plan.priceRows}`,
     plan.foreignKeyRefs,
-  ].join(" | ");
+  ];
+  if (plan.decision === "BLOCKED" && plan.blockedTable) {
+    parts.push(`BLOCKED: ${plan.blockedTable}`);
+  }
+  if (plan.decision === "DELETE") {
+    parts.push(
+      `will also remove ${plan.identityRowsToRemove} identity rows / ${plan.aliasRowsToRemove} alias rows`,
+    );
+    parts.push(...plan.keptIdentityNotes);
+  }
+  return parts.join(" | ");
+}
+
+export function summarizeOutOfScopePlans(plans: readonly OutOfScopeStorePlan[]): {
+  hide: number;
+  delete: number;
+  blocked: number;
+} {
+  return {
+    hide: plans.filter((plan) => plan.decision === "HIDE").length,
+    delete: plans.filter((plan) => plan.decision === "DELETE").length,
+    blocked: plans.filter((plan) => plan.decision === "BLOCKED").length,
+  };
+}
+
+export function formatOutOfScopeSummary(
+  plans: readonly OutOfScopeStorePlan[],
+): string {
+  const summary = summarizeOutOfScopePlans(plans);
+  return `HIDE ${summary.hide} / DELETE ${summary.delete} / BLOCKED ${summary.blocked}`;
 }
 
 export async function applyOutOfScopeStorePlan(
   plans: readonly OutOfScopeStorePlan[],
-): Promise<void> {
+  options: { skipBlocked?: boolean } = {},
+): Promise<ApplyOutOfScopeStorePlanResult> {
+  const blocked = plans.filter((plan) => plan.decision === "BLOCKED");
+  if (blocked.length > 0 && !options.skipBlocked) {
+    return {
+      applied: false,
+      hidden: 0,
+      deleted: 0,
+      skipped: [],
+      blocked,
+    };
+  }
+
+  const skipped = options.skipBlocked ? blocked : [];
+  const writable = plans.filter((plan) => plan.decision !== "BLOCKED");
   const client = await getDbPool().connect();
   try {
     await client.query("begin");
-    for (const plan of plans) {
+    const foreignKeys = await listStoreForeignKeys(client);
+    let hidden = 0;
+    let deleted = 0;
+    for (const plan of writable) {
       if (plan.decision === "HIDE") {
         await hideStore(client, plan.id);
+        hidden += 1;
         continue;
       }
-      await deleteStoreIfSafe(client, plan);
+      await deleteStoreIfSafe(client, plan, foreignKeys);
+      deleted += 1;
     }
     await client.query("commit");
+    return {
+      applied: true,
+      hidden,
+      deleted,
+      skipped,
+      blocked,
+    };
   } catch (error) {
     await client.query("rollback");
     throw error;
@@ -278,29 +580,112 @@ async function hideStore(client: PoolClient, storeId: string): Promise<void> {
 async function deleteStoreIfSafe(
   client: PoolClient,
   plan: OutOfScopeStorePlan,
+  foreignKeys: readonly StoreForeignKey[],
 ): Promise<void> {
-  const prices = await client.query<{ n: number }>(
-    `select count(*)::int as n from price_observations where store_id = $1`,
-    [plan.id],
-  );
-  if ((prices.rows[0]?.n ?? 0) > 0) {
+  const block = await inspectDeleteBlock(client, plan.id, foreignKeys);
+  if (block.blockedTable === "price_observations") {
     throw new Error(
-      `Refusing to delete ${plan.id}: ${prices.rows[0]?.n} price row(s) are still on that store. Prices are never moved or duplicated.`,
+      `Refusing to delete ${plan.id}: ${block.priceRows} price row(s) are still on that store. Prices are never moved or duplicated.`,
     );
   }
-  const identities = await client.query<{ n: number }>(
+  if (block.blockedTable) {
+    throw new Error(
+      `Refusing to delete ${plan.id}: ${block.blockedTable} still points at it.`,
+    );
+  }
+
+  const cleanup = await planIdentityCleanup(client, plan.id);
+  await client.query(`delete from store_identity_aliases where store_id = $1`, [
+    plan.id,
+  ]);
+
+  for (const identity of cleanup.identitiesToKeep) {
+    if (identity.rePointCanonical && identity.remainingStoreId) {
+      await rePointSharedIdentity(
+        client,
+        identity.identityId,
+        identity.remainingStoreId,
+      );
+    }
+  }
+
+  for (const identityId of cleanup.identitiesToDelete) {
+    await client.query(`delete from store_identities where id = $1`, [identityId]);
+  }
+
+  const remainingIdentities = await client.query<{ n: number }>(
     `select count(*)::int as n from store_identities where canonical_store_id = $1`,
     [plan.id],
   );
-  if ((identities.rows[0]?.n ?? 0) > 0) {
+  if ((remainingIdentities.rows[0]?.n ?? 0) > 0) {
     throw new Error(
       `Refusing to delete ${plan.id}: store_identities still points at it.`,
     );
   }
-  await client.query(`delete from store_identity_aliases where store_id = $1`, [
-    plan.id,
-  ]);
+
   await client.query(`delete from stores where id = $1`, [plan.id]);
+}
+
+async function rePointSharedIdentity(
+  client: PoolClient,
+  identityId: string,
+  remainingStoreId: string,
+): Promise<void> {
+  const existing = await client.query<{ id: string }>(
+    `select id from store_identities where id = $1 or canonical_store_id = $2`,
+    [remainingStoreId, remainingStoreId],
+  );
+  if (existing.rows.length > 0) {
+    throw new Error(
+      `Refusing to re-point identity ${identityId}: ${remainingStoreId} already has an identity.`,
+    );
+  }
+
+  await client.query(
+    `
+      insert into store_identities (
+        id, canonical_store_id, display_name, kind, city, state,
+        latitude, longitude, display_source_name, last_resolved_at
+      )
+      select
+        $2, $2, display_name, kind, city, state,
+        latitude, longitude, display_source_name, last_resolved_at
+      from store_identities
+      where id = $1
+    `,
+    [identityId, remainingStoreId],
+  );
+  await client.query(
+    `
+      update store_identity_aliases
+      set
+        identity_id = $2,
+        member_role = case when store_id = $2 then 'canonical' else 'alias' end
+      where identity_id = $1
+    `,
+    [identityId, remainingStoreId],
+  );
+  const canonicalAlias = await client.query<{ n: number }>(
+    `
+      select count(*)::int as n
+      from store_identity_aliases
+      where identity_id = $1
+        and member_role = 'canonical'
+    `,
+    [remainingStoreId],
+  );
+  if ((canonicalAlias.rows[0]?.n ?? 0) === 0) {
+    await client.query(
+      `
+        insert into store_identity_aliases (
+          identity_id, source_system, external_id, store_id, member_role, link_status, match_method
+        )
+        values ($1, 'out-of-scope-cleanup', $2, $2, 'canonical', 'confirmed', 'repoint-canonical')
+      `,
+      [remainingStoreId, remainingStoreId],
+    );
+  }
+  await client.query(`delete from store_identities where id = $1`, [identityId]);
 }
 
 export type { ActiveZipScopeSnapshot };

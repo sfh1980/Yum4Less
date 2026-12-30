@@ -70,7 +70,7 @@ All 33 active ZIPs had a saved outline in that check. This slice did not re-quer
 
 Owner Check of a ZIP that is not active yet still previews pins that belong to the inspected ZIP (postal code, or outline when postal code is missing). That preview does not fetch or price those stores.
 
-Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default).
+Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default). `--apply` deletes a store only after it removes that store's identity aliases and a single-store identity. A shared identity is kept and unlinked. Price rows or any other remaining foreign key block that store. If any store is BLOCKED, `--apply` writes nothing unless `--skip-blocked` is passed.
 
 CI, integration, and e2e skip live Census ZCTA fetch. `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs so map-catalog fill and the blank-postal outline fallback can look up ZIP membership without a live request. A missing outline is still reported; it does not silently drop a store.
 

@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-30, out-of-scope cleanup identity delete)
+
+**This slice (branch `fix/out-of-scope-cleanup-identities`, not on yum4less.com):** Live NAS `--apply` on `33cfd16` printed 70 decisions, then refused `osm-node-10050951077` because `store_identities` still pointed at it. DELETE now removes that store's `store_identity_aliases` rows and a single-store identity in the same transaction. A shared identity is kept and unlinked; if the deleted store was canonical, the identity is re-pointed to a remaining store. Price rows are never moved; a DELETE store with prices is BLOCKED. Any other remaining foreign key to `stores` is BLOCKED with the table name. The dry run prints `will also remove N identity rows / M alias rows` or `BLOCKED: <table>`, plus `HIDE / DELETE / BLOCKED`. If any store is BLOCKED, `--apply` writes nothing unless `--skip-blocked`. `owner_price_approved` was not changed. `npm test` **1782/1782**. Integration **102/102**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. Cleanup `--apply` was not run on the NAS from this session. A pass is not more dinners.
+
 ## Resume (as of 2026-12-30, ZIP+4 morning count, price-path invariant, and same-ad logs)
 
 **This slice (branch `fix/zip4-morning-count-and-invariants`, not on yum4less.com):** Weekly-ad admission, morning chain counts, readiness, Owner Check, and `/owner` coverage now use the shared active-ZIP rule, so a ZIP+4 postal code counts. Same-ad collapses a grocery-file Publix duplicate onto the locator row. The morning 0-row invariant counts only chains with a price path and lists them per chain; stores with no price source are an info line. Flipp URLs send the 5-digit ZIP. A ranked Flipp chain with no flyer says `Flipp listed no flyer for any active ZIP last night` and stays fail-soft. Same-ad logs the settings it read and one line per sampled store. Migration `058` records `rotation_started_on` so pre-rotation history cannot mark every store overdue. Out-of-scope logs are one summary line per job. `owner_price_approved` was not changed. `npm test` **1778/1778**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. A pass is not more dinners.
@@ -484,6 +488,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-30 — Out-of-scope cleanup deletes identity rows before the store
+
+**Theme:** Live NAS `--apply` on `33cfd16` printed 12 HIDE and 58 DELETE decisions, then refused the first DELETE because `store_identities` still pointed at the store. The dry run listed identity and alias counts and did not say apply would refuse.
+
+**Shipped:** DELETE removes that store's alias rows and a single-store identity in the same transaction. A shared identity is kept and unlinked. If the deleted store was canonical, the identity is re-pointed to a remaining store so `id = canonical_store_id` still holds. Price rows are never touched; a DELETE store with prices is BLOCKED. Other foreign keys to `stores` are read from `information_schema`; a remaining reference is BLOCKED with the table name. Dry run and `--apply` share the same plan lines and summary. `--apply` writes nothing when any store is BLOCKED. `--skip-blocked` applies the rest and lists the skipped stores.
+
+**Limits:** Branch `fix/out-of-scope-cleanup-identities`. Not on yum4less.com. The live NAS was not queried. Cleanup `--apply` was not run on the NAS. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1782/1782** (292 files). `npm run test:integration` **102/102** (32 files) on `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run check:identity-ssot` OK. `npm run check:compose-db-bind` OK. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped.
 
 ### 2026-12-30 — ZIP+4 morning count, price-path invariant, and same-ad logs
 
@@ -4040,6 +4054,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-30 | **Out-of-scope DELETE cleans that store's identity rows in the same transaction.** A single-store identity is deleted. A shared identity is kept and unlinked. If the deleted store was canonical, the identity is re-pointed to a remaining store. Prices are never moved. Price rows or any other remaining foreign key block that store. `--apply` writes nothing when any store is BLOCKED unless `--skip-blocked`. | **Active** |
 | 2026-12-29 | **ZIP+4 and a blank postal code still use the active-ZIP rule.** Compare the first 5 digits of `^\d{5}(-\d{4})?$`. A blank postal code falls back to the saved outline. A missing outline is Needs you, not a silent drop. If a job would drop more than 20% of stores priced in the last 2 days, keep them and name the job. | **Active** (narrows the 2026-12-26 active-ZIP row) |
 | 2026-12-26 | **Same-ad rotation covers every in-scope store.** The sample is ordered by wait time, not store id. A skipped or partial page is not a completed check. The per-run cap, retry count, and retry budget live in `same_ad_settings` (`057`). N is `ceil(in-scope stores / cap)`. A partial page stays unconfirmed, is retried within the budget, and goes first next run. The morning note prints the rotation count and marks Needs you when a store waits more than N changeovers. | **Active** |
 | 2026-12-26 | **Re-enable Walmart now that Flipp carries it again.** `056` reverses `048`: ranked, settings-selectable, promotion not blocked, `hybrid` kept. Graduation starts fail-soft until three priced nights. The night uses the shared active-ZIP scope rule and the ad-group fetch. An unapproved ZIP stays waiting. The morning note shows Walmart like the other chains. A missing flyer is Needs you. Target stays parked. | **Active** (supersedes the 2026-12-03 park row) |
@@ -4266,6 +4281,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (out-of-scope cleanup identity delete) | 2026-12-30 | **1782/1782** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-30 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-30 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-30 | **102/102** pass (32 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-30 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-30 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-30 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (ZIP+4 morning count and invariants) | 2026-12-30 | **1778/1778** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-30 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-30 | **Pass** (exit 0). |

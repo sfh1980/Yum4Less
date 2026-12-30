@@ -1,8 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
   decideOutOfScopeAction,
+  formatOutOfScopeStoreLine,
+  formatOutOfScopeSummary,
   storeHasUsableSourceId,
+  type OutOfScopeStorePlan,
 } from "@/lib/out-of-scope-stores";
+
+function plan(overrides: Partial<OutOfScopeStorePlan>): OutOfScopeStorePlan {
+  return {
+    id: "osm-node-99",
+    name: "Grocery pin",
+    chain: "osm",
+    postalCode: "23112",
+    nearestActiveZip: "23111",
+    decision: "DELETE",
+    reason: "no usable chain store id; postal code is not an active ZIP",
+    priceRows: 0,
+    foreignKeyRefs:
+      "price_observations=0; store_identities=1; store_identity_aliases=1",
+    identityRowsToRemove: 1,
+    aliasRowsToRemove: 1,
+    keptIdentityNotes: [],
+    blockedTable: null,
+    ...overrides,
+  };
+}
 
 describe("out-of-scope HIDE vs DELETE", () => {
   it("hides a Publix locator row that can be used later", () => {
@@ -55,5 +78,51 @@ describe("out-of-scope HIDE vs DELETE", () => {
         duplicateOf: null,
       }).decision,
     ).toBe("DELETE");
+  });
+});
+
+describe("out-of-scope dry-run lines", () => {
+  it("prints identity and alias cleanup for a DELETE store", () => {
+    expect(formatOutOfScopeStoreLine(plan({}))).toContain(
+      "will also remove 1 identity rows / 1 alias rows",
+    );
+  });
+
+  it("prints a kept shared identity", () => {
+    expect(
+      formatOutOfScopeStoreLine(
+        plan({
+          identityRowsToRemove: 0,
+          keptIdentityNotes: ["kept identity publix-keep; unlinked this store"],
+        }),
+      ),
+    ).toContain("kept identity publix-keep; unlinked this store");
+  });
+
+  it("prints BLOCKED with the table name", () => {
+    expect(
+      formatOutOfScopeStoreLine(
+        plan({
+          decision: "BLOCKED",
+          blockedTable: "price_observations",
+          identityRowsToRemove: 0,
+          aliasRowsToRemove: 0,
+        }),
+      ),
+    ).toContain("BLOCKED: price_observations");
+  });
+
+  it("summarizes HIDE, DELETE, and BLOCKED", () => {
+    expect(
+      formatOutOfScopeSummary([
+        plan({ id: "hide-1", decision: "HIDE" }),
+        plan({ id: "delete-1", decision: "DELETE" }),
+        plan({
+          id: "blocked-1",
+          decision: "BLOCKED",
+          blockedTable: "oos_cleanup_fk_probe",
+        }),
+      ]),
+    ).toBe("HIDE 1 / DELETE 1 / BLOCKED 1");
   });
 });
