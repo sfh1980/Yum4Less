@@ -12,9 +12,10 @@
 import { loadEnvLocal } from "@/lib/load-env-local";
 import {
   applyOutOfScopeStorePlan,
+  formatGuardKeptStoreLine,
   formatOutOfScopeStoreLine,
   formatOutOfScopeSummary,
-  planOutOfScopeStores,
+  planOutOfScopeCleanup,
 } from "@/lib/out-of-scope-stores";
 
 loadEnvLocal();
@@ -23,7 +24,8 @@ const apply = process.argv.includes("--apply");
 const skipBlocked = process.argv.includes("--skip-blocked");
 
 async function main(): Promise<void> {
-  const plans = await planOutOfScopeStores();
+  const cleanup = await planOutOfScopeCleanup();
+  const plans = cleanup.plans;
   console.log(
     apply
       ? `Applying ${plans.length} out-of-scope store decision(s).`
@@ -32,14 +34,22 @@ async function main(): Promise<void> {
   for (const plan of plans) {
     console.log(formatOutOfScopeStoreLine(plan));
   }
-  console.log(formatOutOfScopeSummary(plans));
-  if (plans.length === 0) {
+  for (const store of cleanup.guardKeptStores) {
+    console.log(formatGuardKeptStoreLine(store));
+  }
+  console.log(formatOutOfScopeSummary(plans, cleanup.guardKeptStores.length));
+  if (plans.length === 0 && cleanup.guardKeptStores.length === 0) {
     console.log("No stores outside active ZIPs.");
   }
   if (!apply) {
     return;
   }
   if (plans.length === 0) {
+    if (cleanup.guardKeptStores.length > 0) {
+      console.log(
+        `Wrote nothing for ${cleanup.guardKeptStores.length} store(s) kept by the mass-drop guard.`,
+      );
+    }
     return;
   }
   const result = await applyOutOfScopeStorePlan(plans, { skipBlocked });
@@ -54,6 +64,11 @@ async function main(): Promise<void> {
     return;
   }
   console.log(`Hid ${result.hidden} store(s). Deleted ${result.deleted} store(s).`);
+  if (cleanup.guardKeptStores.length > 0) {
+    console.log(
+      `Wrote nothing for ${cleanup.guardKeptStores.length} store(s) kept by the mass-drop guard.`,
+    );
+  }
   if (result.skipped.length > 0) {
     console.log(`Skipped ${result.skipped.length} BLOCKED store(s):`);
     for (const plan of result.skipped) {

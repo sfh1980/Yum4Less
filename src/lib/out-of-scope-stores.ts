@@ -26,6 +26,17 @@ export type OutOfScopeStorePlan = {
   blockedTable: string | null;
 };
 
+export type GuardKeptStore = {
+  id: string;
+  name: string;
+  postalCode: string | null;
+};
+
+export type OutOfScopeCleanupPlan = {
+  plans: OutOfScopeStorePlan[];
+  guardKeptStores: GuardKeptStore[];
+};
+
 export type ApplyOutOfScopeStorePlanResult = {
   applied: boolean;
   hidden: number;
@@ -314,6 +325,10 @@ async function inspectDeleteBlock(
 }
 
 export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
+  return (await planOutOfScopeCleanup()).plans;
+}
+
+export async function planOutOfScopeCleanup(): Promise<OutOfScopeCleanupPlan> {
   const snapshot = await loadActiveZipScopeSnapshot(undefined, {
     job: "out-of-scope-cleanup",
     persistGuard: true,
@@ -379,7 +394,17 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
   );
 
   const plans: OutOfScopeStorePlan[] = [];
+  const guardKeptStores: GuardKeptStore[] = [];
+  const guardKeepIds = snapshot.guardKeepStoreIds ?? new Set<string>();
   for (const row of stores.rows) {
+    if (guardKeepIds.has(row.id)) {
+      guardKeptStores.push({
+        id: row.id,
+        name: row.name,
+        postalCode: row.postal_code?.trim() || null,
+      });
+      continue;
+    }
     const decision = decideStoreActiveZipScope(
       {
         id: row.id,
@@ -454,7 +479,7 @@ export async function planOutOfScopeStores(): Promise<OutOfScopeStorePlan[]> {
       blockedTable: null,
     });
   }
-  return plans;
+  return { plans, guardKeptStores };
 }
 
 function findDuplicateKeeper(
@@ -513,9 +538,24 @@ export function summarizeOutOfScopePlans(plans: readonly OutOfScopeStorePlan[]):
 
 export function formatOutOfScopeSummary(
   plans: readonly OutOfScopeStorePlan[],
+  guardKeptCount = 0,
 ): string {
   const summary = summarizeOutOfScopePlans(plans);
-  return `HIDE ${summary.hide} / DELETE ${summary.delete} / BLOCKED ${summary.blocked}`;
+  const counts = `HIDE ${summary.hide} / DELETE ${summary.delete} / BLOCKED ${summary.blocked}`;
+  if (guardKeptCount > 0) {
+    return `${counts}; mass-drop guard kept ${guardKeptCount} stores; not planned`;
+  }
+  return counts;
+}
+
+export function formatGuardKeptStoreLine(store: GuardKeptStore): string {
+  return [
+    "KEPT",
+    store.id,
+    store.name,
+    store.postalCode ?? "(no postal code)",
+    "mass-drop guard kept this store; not planned",
+  ].join(" | ");
 }
 
 export async function applyOutOfScopeStorePlan(

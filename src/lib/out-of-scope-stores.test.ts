@@ -125,4 +125,13 @@ describe("out-of-scope dry-run lines", () => {
       ]),
     ).toBe("HIDE 1 / DELETE 1 / BLOCKED 1");
   });
+
+  it("names stores the mass-drop guard kept", () => {
+    expect(
+      formatOutOfScopeSummary(
+        [plan({ id: "delete-1", decision: "DELETE" })],
+        2,
+      ),
+    ).toBe("HIDE 0 / DELETE 1 / BLOCKED 0; mass-drop guard kept 2 stores; not planned");
+  });
 });

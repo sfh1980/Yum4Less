@@ -4,7 +4,7 @@ import {
   applyOutOfScopeStorePlan,
   formatOutOfScopeStoreLine,
   formatOutOfScopeSummary,
-  planOutOfScopeStores,
+  planOutOfScopeCleanup,
   type OutOfScopeStorePlan,
 } from "@/lib/out-of-scope-stores";
 
@@ -47,6 +47,16 @@ describe("out-of-scope store cleanup apply", () => {
       [STORE_IDS],
     );
     await pool.query(`delete from stores where id = any($1::text[])`, [STORE_IDS]);
+    await pool.query(
+      `update active_zip_scope_settings set max_priced_drop_share = 0.20 where id = 'default'`,
+    );
+  }
+
+  async function setDropShare(share: number) {
+    await getDbPool().query(
+      `update active_zip_scope_settings set max_priced_drop_share = $1 where id = 'default'`,
+      [share],
+    );
   }
 
   async function insertStore(input: {
@@ -91,9 +101,18 @@ describe("out-of-scope store cleanup apply", () => {
     );
   }
 
+  async function cleanupForTestStores() {
+    const cleanup = await planOutOfScopeCleanup();
+    return {
+      plans: cleanup.plans.filter((plan) => STORE_IDS.includes(plan.id)),
+      guardKeptStores: cleanup.guardKeptStores.filter((store) =>
+        STORE_IDS.includes(store.id),
+      ),
+    };
+  }
+
   async function plansForTestStores(): Promise<OutOfScopeStorePlan[]> {
-    const plans = await planOutOfScopeStores();
-    return plans.filter((plan) => STORE_IDS.includes(plan.id));
+    return (await cleanupForTestStores()).plans;
   }
 
   beforeEach(async () => {
@@ -105,6 +124,7 @@ describe("out-of-scope store cleanup apply", () => {
         on conflict (zip_code) do update set status = 'active'
       `,
     );
+    await setDropShare(1);
   });
 
   afterEach(async () => {
@@ -479,5 +499,59 @@ describe("out-of-scope store cleanup apply", () => {
     expect(deleted.rows).toHaveLength(0);
     expect(hidden.rows[0]?.out_of_scope_at).not.toBeNull();
     expect(identities.rows).toHaveLength(0);
+  });
+
+  it("reports mass-drop guard keeps and writes nothing for those stores", async () => {
+    await setDropShare(0.0001);
+    await insertStore({
+      id: SAFE_ID,
+      name: "Safe delete pin",
+      sourceName: "osm-extract",
+      sourceStoreId: SAFE_ID,
+      postalCode: "23112",
+    });
+    await insertSingletonIdentity(SAFE_ID);
+    await insertStore({
+      id: PRICE_ID,
+      name: "Priced out of scope pin",
+      sourceName: "osm-extract",
+      sourceStoreId: PRICE_ID,
+      postalCode: "23112",
+    });
+    await insertSingletonIdentity(PRICE_ID);
+    await getDbPool().query(
+      `
+        insert into price_observations (
+          store_id, ingredient_id, price, in_stock, observed_at, source_name, source_record_id
+        )
+        values ($1, 'chicken-thighs', 1.99, true, now(), 'fixture', 'oos-price-guard')
+      `,
+      [PRICE_ID],
+    );
+
+    const cleanup = await cleanupForTestStores();
+    expect(cleanup.guardKeptStores.map((store) => store.id)).toEqual([PRICE_ID]);
+    expect(cleanup.plans.map((plan) => plan.id)).toEqual([SAFE_ID]);
+    expect(
+      formatOutOfScopeSummary(cleanup.plans, cleanup.guardKeptStores.length),
+    ).toContain("mass-drop guard kept 1 stores; not planned");
+
+    const result = await applyOutOfScopeStorePlan(cleanup.plans);
+    expect(result.applied).toBe(true);
+    expect(result.deleted).toBe(1);
+
+    const pool = getDbPool();
+    const kept = await pool.query(`select id from stores where id = $1`, [PRICE_ID]);
+    const prices = await pool.query(
+      `select store_id from price_observations where store_id = $1`,
+      [PRICE_ID],
+    );
+    const hidden = await pool.query<{ out_of_scope_at: Date | null }>(
+      `select out_of_scope_at from stores where id = $1`,
+      [PRICE_ID],
+    );
+    expect(kept.rows).toHaveLength(1);
+    expect(prices.rows).toHaveLength(1);
+    expect(hidden.rows[0]?.out_of_scope_at).toBeNull();
   });
 });
