@@ -6,7 +6,7 @@
 
 ## Resume (as of 2026-12-29, Publix same-ad rotation on ZIP+4 and Walmart stack)
 
-**This slice (branch `feat/publix-same-ad-rotation`, not on yum4less.com):** The same-ad sample now rotates across in-scope stores by wait time. A skipped or partial page is not treated as checked. A partial Publix page is retried within `same_ad_settings.page_retry_limit` and `page_retry_budget_ms`, stays unconfirmed if it is still partial, and is first on the next run. The per-run cap is `same_ad_settings.sample_per_run` (migration `057`). N is `ceil(in-scope stores / sample_per_run)`. The morning line is `rotation: X of Y stores checked in the last N changeovers`. An in-scope store unchecked for more than N changeovers is Needs you. Out-of-scope Publix rows are already excluded by the active-ZIP rule, including ZIP+4 and a blank postal code that falls back to the saved outline. `owner_price_approved` was not changed. Stacked on `feat/reenable-walmart` after ZIP+4, outline fallback, the 20% mass-drop guard (`055`), and Walmart unpark (`056`). No live retailer request. A pass is not more dinners.
+**This slice (branch `feat/publix-same-ad-rotation`, not on yum4less.com):** The same-ad sample now rotates across in-scope stores by wait time. A skipped or partial page is not treated as checked. A partial Publix page is retried within `same_ad_settings.page_retry_limit` and `page_retry_budget_ms`, stays unconfirmed if it is still partial, and is first on the next run. The per-run cap is `same_ad_settings.sample_per_run` (migration `057`). N is `ceil(in-scope stores / sample_per_run)`. The morning line is `rotation: X of Y stores checked in the last N changeovers`. An in-scope store unchecked for more than N changeovers is Needs you. Out-of-scope Publix rows are already excluded by the active-ZIP rule, including ZIP+4 and a blank postal code that falls back to the saved outline. `owner_price_approved` was not changed. Stacked on `feat/reenable-walmart` after ZIP+4, outline fallback, the 20% mass-drop guard (`055`), and Walmart unpark (`056`). `npm test` **1768/1768**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
 
 ## Resume (as of 2026-12-29, Walmart re-enabled on ZIP+4 and outline fallback)
 
@@ -488,6 +488,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 **Shipped:** Rotation prefers a partial page from the last run, then the store that has waited longest without a full check. Only in-scope stores are sampled. Migration `057` stores the per-run cap and the Publix retry count and time budget in `same_ad_settings`. A section that stops at max-wait or returns no cards is retried inside that budget. A page that is still partial stays unconfirmed and is never counted as same. The morning note prints `rotation: X of Y stores checked in the last N changeovers` and marks Needs you when a store has gone more than N changeovers without a full check.
 
 **Limits:** Branch `feat/publix-same-ad-rotation`, stacked on `feat/reenable-walmart`. Not on yum4less.com. The live NAS check was not re-run here. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1768/1768** (292 files). `npm run test:integration:reset` **94/94** (31 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped. Fixture ingest synced 5 Publix rows for `publix-1626` and 7 Walmart rows for `walmart-rocketts`.
 
 ### 2026-12-29 — Walmart is ranked again on the ZIP+4 and outline-fallback stack
 
@@ -4250,6 +4252,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (Publix same-ad rotation on ZIP+4 stack) | 2026-12-29 | **1768/1768** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-29 | **94/94** pass (31 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-29 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-29 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-29 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (Walmart re-enabled on ZIP+4 stack) | 2026-12-29 | **1763/1763** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |
