@@ -1,5 +1,5 @@
 import { pageDidNotFullyLoad } from "@/lib/same-ad/same-ad-group";
-import type { StorePageAd } from "@/lib/same-ad/same-ad-run";
+import type { StorePageAd, StorePageReadStats } from "@/lib/same-ad/same-ad-run";
 
 export type PublixSectionSnapshot = {
   stop: string;
@@ -14,6 +14,26 @@ export function publixPageIsPartial(
     return true;
   }
   return pageDidNotFullyLoad(sections);
+}
+
+export function sectionReadCounts(
+  sections: readonly PublixSectionSnapshot[] | null | undefined,
+): { sectionsLoaded: number; sectionsTimedOut: number } {
+  if (!sections || sections.length === 0) {
+    return { sectionsLoaded: 0, sectionsTimedOut: 0 };
+  }
+  return {
+    sectionsLoaded: sections.filter((section) => section.stop !== "max-wait" && section.cards > 0)
+      .length,
+    sectionsTimedOut: sections.filter((section) => section.stop === "max-wait").length,
+  };
+}
+
+function withPageRead(page: StorePageAd, stats: StorePageReadStats): StorePageAd {
+  if (page.kind === "stop") {
+    return page;
+  }
+  return { ...page, pageRead: stats };
 }
 
 /**
@@ -40,5 +60,12 @@ export async function readStorePageWithRetries(input: {
     retries += 1;
     latest = await input.read();
   }
-  return latest;
+  const prior = latest.kind !== "stop" ? latest.pageRead : undefined;
+  return withPageRead(latest, {
+    attempts: retries + 1,
+    sectionsLoaded: prior?.sectionsLoaded ?? 0,
+    sectionsTimedOut: prior?.sectionsTimedOut ?? 0,
+    elapsedMs: Math.max(0, now() - started),
+    budgetMs: input.budgetMs,
+  });
 }

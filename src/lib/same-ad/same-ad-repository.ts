@@ -166,6 +166,7 @@ export type SameAdSettings = {
   samplePerRun: number;
   pageRetryLimit: number;
   pageRetryBudgetMs: number;
+  rotationStartedOn: string | null;
 };
 
 export type SameAdHistoryRow = {
@@ -182,13 +183,15 @@ export async function loadSameAdSettings(): Promise<SameAdSettings> {
     sample_per_run: string | number;
     page_retry_limit: string | number;
     page_retry_budget_ms: string | number;
+    rotation_started_on: string | Date | null;
   }>(
     `
       select
         overlap_same_percent,
         sample_per_run,
         page_retry_limit,
-        page_retry_budget_ms
+        page_retry_budget_ms,
+        rotation_started_on
       from same_ad_settings
       where id = 'default'
     `,
@@ -218,7 +221,43 @@ export async function loadSameAdSettings(): Promise<SameAdSettings> {
       "same_ad_settings.page_retry_budget_ms is missing. Apply migration 057.",
     );
   }
-  return { overlapSamePercent, samplePerRun, pageRetryLimit, pageRetryBudgetMs };
+  const rotationStartedOn = dateOnlySetting(row?.rotation_started_on);
+  return {
+    overlapSamePercent,
+    samplePerRun,
+    pageRetryLimit,
+    pageRetryBudgetMs,
+    rotationStartedOn,
+  };
+}
+
+function dateOnlySetting(value: string | Date | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
+  return match?.[1] ?? null;
+}
+
+/** First same-ad run after migration 058 records the rotation start week. */
+export async function ensureSameAdRotationStarted(adWeek: string): Promise<string> {
+  await getDbPool().query(
+    `
+      update same_ad_settings
+      set rotation_started_on = $1::date
+      where id = 'default'
+        and rotation_started_on is null
+    `,
+    [adWeek],
+  );
+  const settings = await loadSameAdSettings();
+  if (!settings.rotationStartedOn) {
+    throw new Error("same_ad_settings.rotation_started_on is missing. Apply migration 058.");
+  }
+  return settings.rotationStartedOn;
 }
 
 /** The overlap percent at or above which two ads are the same content. Migration 051. */

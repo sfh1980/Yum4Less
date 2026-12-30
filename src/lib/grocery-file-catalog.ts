@@ -15,6 +15,7 @@ import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
   logOutOfScopeStore,
+  logOutOfScopeSummary,
   zipOutlineContainsPoint,
 } from "@/lib/active-zip-scope";
 import type { StoreKind } from "@/lib/market-catalog-types";
@@ -304,6 +305,7 @@ export async function fillActiveZipFromGroceryFile(input: {
     fence: input.fence,
     chains,
   });
+  const dropped: Array<ReturnType<typeof decideStoreActiveZipScope>> = [];
   const writes = [...plan.inserts, ...plan.updates].filter((place) => {
     const decision = decideStoreActiveZipScope(
       {
@@ -315,11 +317,13 @@ export async function fillActiveZipFromGroceryFile(input: {
       scope,
     );
     if (!decision.inScope) {
+      dropped.push(decision);
       logOutOfScopeStore("grocery-file", { id: place.id }, decision);
       return false;
     }
     return true;
   });
+  logOutOfScopeSummary("grocery-file", dropped);
   const { upsertCatalogStores } = await import("@/lib/store-catalog-sync");
   const upserted = await upsertCatalogStores(
     writes.map((place) => ({

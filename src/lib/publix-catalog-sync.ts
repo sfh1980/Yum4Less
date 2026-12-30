@@ -19,6 +19,7 @@ import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
   logOutOfScopeStore,
+  logOutOfScopeSummary,
 } from "@/lib/active-zip-scope";
 
 export const PUBLIX_STORE_LOCATOR_SOURCE = "publix-store-locator";
@@ -242,6 +243,7 @@ export async function syncPublixContextStoresForZip(input: {
       job: "publix-locator",
       persistGuard: true,
     });
+    const dropped: Array<ReturnType<typeof decideStoreActiveZipScope>> = [];
     const catalogStores = stores
       .map(buildPublixCatalogStoreFromLocator)
       .filter((store): store is CatalogStoreRecord => store !== undefined)
@@ -256,11 +258,13 @@ export async function syncPublixContextStoresForZip(input: {
           scope,
         );
         if (!decision.inScope) {
+          dropped.push(decision);
           logOutOfScopeStore("publix-locator", { id: store.id }, decision);
           return false;
         }
         return true;
       });
+    logOutOfScopeSummary("publix-locator", dropped);
 
     if (catalogStores.length === 0) {
       return {

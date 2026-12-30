@@ -890,7 +890,9 @@ describe("weekly-ad groups from the same-ad check", () => {
           },
         ],
       }),
-    ).toBe("Walmart: no flyer listed (11 stores)");
+    ).toBe(
+      "Walmart: Flipp listed no flyer for any active ZIP last night (11 stores)",
+    );
   });
 });
 

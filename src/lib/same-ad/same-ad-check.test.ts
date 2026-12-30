@@ -18,7 +18,12 @@ import {
 } from "@/lib/same-ad/same-ad-page-retry";
 import type { PricedItem } from "@/lib/same-ad/same-ad-group";
 import { sameAdMode } from "@/lib/same-ad/same-ad-mode";
-import { runSameAdCheck, type SameAdFetchers } from "@/lib/same-ad/same-ad-run";
+import {
+  formatSameAdRunLog,
+  runSameAdCheck,
+  type SameAdFetchers,
+} from "@/lib/same-ad/same-ad-run";
+import { collapseGroceryFileDuplicateStores } from "@/lib/grocery-file-same-chain-merge";
 import type { FlippFlyerSummary } from "@/lib/weekly-ad-ingestion/flipp-weekly-ad-feed";
 
 const anchor = "23005";
@@ -208,6 +213,35 @@ describe("same-ad flyer groups", () => {
     });
     expect(result.parkedFlyerLines).toEqual([
       "Walmart: a flyer is listed for at least one active ZIP.",
+    ]);
+  });
+
+  it("says when a ranked Flipp chain listed no flyer for any active ZIP", async () => {
+    const result = await runSameAdCheck({
+      adWeek: "2026-12-09",
+      anchorZip: anchor,
+      zipCodes: zips,
+      chains: [
+        {
+          chainId: "walmart",
+          displayName: "Walmart",
+          mode: "flipp_regional",
+          shopperRanked: true,
+          flippMerchantName: "Walmart",
+          weeklyAdAdapter: "walmart-weekly-ad",
+        },
+      ],
+      stores: [],
+      touchingByZip: new Map(),
+      gapMs: 0,
+      fetchers: flippFetchers({
+        "23005": [flyer(10, "Food Lion")],
+        "23111": [flyer(10, "Food Lion")],
+        "23220": [flyer(10, "Food Lion")],
+      }),
+    });
+    expect(result.parkedFlyerLines).toEqual([
+      "Walmart: Flipp listed no flyer for any active ZIP last night",
     ]);
   });
 
@@ -988,6 +1022,148 @@ describe("ad week", () => {
       "rotation: 2 of 3 stores checked in the last 3 changeovers",
     );
     expect(result.summary).toContain("rotation overdue");
+  });
+
+  it("says rotation starting on the first changeovers after rotation began", async () => {
+    const stores = ["publix-a", "publix-b", "publix-c"].map((id) => ({
+      id,
+      chainId: "publix",
+      zipCode: "23005",
+      sourceStoreId: id,
+    }));
+    const result = await runSameAdCheck({
+      adWeek: "2026-12-23",
+      anchorZip: anchor,
+      zipCodes: [anchor],
+      chains: [
+        chain({
+          chainId: "publix",
+          displayName: "Publix",
+          mode: "store_page",
+          weeklyAdAdapter: "publix-weekly-ad",
+        }),
+      ],
+      stores,
+      touchingByZip: new Map(),
+      samplePerRun: 1,
+      rotationStartedOn: "2026-12-23",
+      history: [
+        {
+          storeId: "publix-a",
+          adWeek: "2026-11-04",
+          match: "same",
+          detail: null,
+        },
+        {
+          storeId: "publix-b",
+          adWeek: "2026-11-11",
+          match: "same",
+          detail: null,
+        },
+        {
+          storeId: "publix-c",
+          adWeek: "2026-11-18",
+          match: "same",
+          detail: null,
+        },
+      ],
+      gapMs: 0,
+      fetchers: {
+        listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+        readStorePage: async () => ({
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-23",
+          validThrough: "2026-12-29",
+          fullyLoaded: true,
+        }),
+        readStorePromotions: async () => ({ kind: "missing" }),
+      },
+    });
+    expect(result.summary).toContain("rotation starting");
+    expect(result.summary).not.toContain("rotation overdue");
+  });
+
+  it("logs why each sampled store stayed unconfirmed", async () => {
+    const result = await runSameAdCheck({
+      adWeek: "2026-12-23",
+      anchorZip: anchor,
+      zipCodes: [anchor],
+      chains: [
+        chain({
+          chainId: "publix",
+          displayName: "Publix",
+          mode: "store_page",
+          weeklyAdAdapter: "publix-weekly-ad",
+        }),
+      ],
+      stores: [
+        {
+          id: "publix-a",
+          chainId: "publix",
+          zipCode: "23005",
+          sourceStoreId: "1",
+        },
+      ],
+      touchingByZip: new Map(),
+      samplePerRun: 1,
+      pageRetryBudgetMs: 45000,
+      gapMs: 0,
+      fetchers: {
+        listFlyers: async () => ({ kind: "flyers", flyers: [] }),
+        readStorePage: async () => ({
+          kind: "ad",
+          items: rotationItems,
+          validFrom: "2026-12-23",
+          validThrough: "2026-12-29",
+          fullyLoaded: false,
+          pageRead: {
+            attempts: 3,
+            sectionsLoaded: 2,
+            sectionsTimedOut: 1,
+            elapsedMs: 12000,
+            budgetMs: 45000,
+          },
+        }),
+        readStorePromotions: async () => ({ kind: "missing" }),
+      },
+    });
+    expect(result.sampleLogLines).toEqual([
+      "[same-ad] publix-a: attempts 3; sections loaded 2, timed out 1; 12000 of 45000 ms; page did not fully load",
+    ]);
+    expect(formatSameAdRunLog(result).join("\n")).toContain(
+      "[same-ad] publix-a: attempts 3",
+    );
+  });
+
+  it("treats a grocery-file Publix way as the locator store", () => {
+    const kept = collapseGroceryFileDuplicateStores(
+      [
+        {
+          id: "publix-1566",
+          name: "Publix",
+          latitude: 37.61,
+          longitude: -77.33,
+          sourceName: "publix-store-locator",
+        },
+        {
+          id: "osm-way-577619756",
+          name: "Publix",
+          latitude: 37.6102,
+          longitude: -77.3301,
+          sourceName: "osm-grocery-file",
+        },
+      ],
+      [
+        {
+          chainId: "publix",
+          idPrefixes: ["publix-"],
+          nameFragments: ["publix"],
+          creatorSourceNames: ["publix-store-locator", "publix-weekly-ad-scrape"],
+        },
+      ],
+    );
+    expect(kept.map((store) => store.id)).toEqual(["publix-1566"]);
   });
 
   it("keeps touching ZIPs as a candidate group only", () => {

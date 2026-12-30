@@ -24,7 +24,10 @@ import {
   pickPersistedIngestMiles,
 } from "@/lib/market-density";
 import { classifyAndMilesFromGroceryCount } from "@/lib/market-ingest-fence";
-import { zipOutlineContainsPoint } from "@/lib/active-zip-scope";
+import {
+  normalizeStorePostalCode,
+  zipOutlineContainsPoint,
+} from "@/lib/active-zip-scope";
 import { discoverMapContextStores } from "@/lib/map-context-discovery";
 import { GROCERY_FILE_STORE_SOURCE_MESSAGE } from "@/lib/grocery-file-store-source";
 import { readOsmGroceryPlacesNear } from "@/lib/osm-grocery-places";
@@ -218,8 +221,7 @@ async function previewNearbyStores(input: {
   const checkListed = merged.filter((store) => isOwnerCheckListedPin(store));
 
   const pinBelongsToInspectedZip = (store: CatalogStore): boolean => {
-    const postal = store.postalCode?.trim() ?? "";
-    const zip5 = /^\d{5}(-\d{4})?$/.test(postal) ? postal.slice(0, 5) : "";
+    const zip5 = normalizeStorePostalCode(store.postalCode) ?? "";
     if (zip5) {
       return zip5 === input.zipCode;
     }

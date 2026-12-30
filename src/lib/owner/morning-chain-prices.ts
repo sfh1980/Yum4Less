@@ -3,10 +3,9 @@ import { getDbPool } from "@/lib/db";
 import { queryRankedPriceFreshness } from "@/lib/ingest/ingest-freshness-heartbeat";
 import { loadCatalogStores } from "@/lib/market-catalog-repository";
 import {
-  decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
   loadInScopeStoreIds,
-  normalizeStorePostalCode,
+  storeBelongsToActiveZip,
 } from "@/lib/active-zip-scope";
 import type { MorningChainPriceFact } from "@/lib/owner/morning-report";
 import { getRankedPriceSourceKind, RANKED_PRICE_SOURCE_SQL_FILTER } from "@/lib/price-source-policy";
@@ -341,12 +340,7 @@ async function listAdmittedChains(
     catalogStoreCounts.set(chain, (catalogStoreCounts.get(chain) ?? 0) + 1);
   }
   for (const store of stores) {
-    const decision = decideStoreActiveZipScope(store, scope);
-    if (!decision.inScope) {
-      continue;
-    }
-    const zip5 = normalizeStorePostalCode(store.postalCode);
-    if (zip5 && !activeZipCodes.includes(zip5)) {
+    if (!activeZipCodes.some((zipCode) => storeBelongsToActiveZip(store, zipCode, scope))) {
       continue;
     }
     const chain = inferStoreChainFromCatalog(store);

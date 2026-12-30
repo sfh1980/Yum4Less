@@ -1,3 +1,7 @@
+import {
+  normalizeStorePostalCode,
+  zipOutlineContainsPoint,
+} from "@/lib/active-zip-scope";
 import { inferStoreChainFromCatalog } from "@/lib/chain-rollout-policy";
 import { getDistanceMiles } from "@/lib/geo-distance";
 import type {
@@ -109,7 +113,18 @@ export function filterStoreCoverageRows(
       }
     }
     if (zipFence) {
-      return row.postalCode?.trim() === zipFence.zipCode;
+      const zip5 = normalizeStorePostalCode(row.postalCode);
+      if (zip5) {
+        return zip5 === zipFence.zipCode;
+      }
+      if (zipFence.geometry) {
+        return zipOutlineContainsPoint({
+          latitude: row.latitude ?? Number.NaN,
+          longitude: row.longitude ?? Number.NaN,
+          geometry: zipFence.geometry,
+        });
+      }
+      return false;
     }
     if (locationQuery) {
       const haystack = `${row.city} ${row.state}`.toLowerCase();

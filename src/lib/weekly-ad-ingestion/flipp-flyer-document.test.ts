@@ -35,6 +35,14 @@ describe("Flipp flyer document URL", () => {
       "https://backflipp.wishabi.com/flipp/flyers/8208783?locale=en-us&postal_code=23005",
     );
   });
+
+  it("sends only the 5-digit ZIP on the flyer document URL", () => {
+    expect(
+      buildFlippFlyerDocumentUrl({ flyerId: 8208783, postalCode: "23005-1234" }),
+    ).toBe(
+      "https://backflipp.wishabi.com/flipp/flyers/8208783?locale=en-us&postal_code=23005",
+    );
+  });
 });
 
 describe("Flipp flyer document parse", () => {

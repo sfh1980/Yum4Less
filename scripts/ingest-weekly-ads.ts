@@ -19,6 +19,7 @@ import { resolveScheduledIngestZipCodes } from "@/lib/store-catalog-sync";
 import {
   filterStoresInActiveZipScope,
   loadActiveZipScopeSnapshot,
+  storeBelongsToActiveZip,
 } from "@/lib/active-zip-scope";
 import {
   getWeeklyAdIngestionClients,
@@ -162,8 +163,8 @@ async function main() {
       zipCode,
     });
 
-    const nearbyStores = weeklyAdCandidates.filter(
-      (store) => store.postalCode?.trim() === zipCode,
+    const nearbyStores = weeklyAdCandidates.filter((store) =>
+      storeBelongsToActiveZip(store, zipCode, scope),
     );
 
     console.log(

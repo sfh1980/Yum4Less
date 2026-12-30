@@ -46,6 +46,14 @@ export type SameAdStore = {
   longitude?: number | null;
 };
 
+export type StorePageReadStats = {
+  attempts: number;
+  sectionsLoaded: number;
+  sectionsTimedOut: number;
+  elapsedMs: number;
+  budgetMs: number;
+};
+
 export type StorePageAd =
   | {
       kind: "ad";
@@ -54,10 +62,11 @@ export type StorePageAd =
       validThrough: string | null;
       /** False when any section hit max-wait or returned zero cards. */
       fullyLoaded: boolean;
+      pageRead?: StorePageReadStats;
     }
-  | { kind: "missing" }
+  | { kind: "missing"; pageRead?: StorePageReadStats }
   | { kind: "stop"; status: 403 | 429 }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; pageRead?: StorePageReadStats };
 
 export type StorePromotionAd =
   | { kind: "items"; items: PricedItem[] }
@@ -109,6 +118,7 @@ export type SameAdRunResult = {
   stoppedStatus: 403 | 429 | null;
   summary: string | null;
   parkedFlyerLines: string[];
+  sampleLogLines: string[];
 };
 
 const DEFAULT_SAMPLE = 3;
@@ -143,6 +153,8 @@ export async function runSameAdCheck(input: {
    * That is the store the weekly-ad adapter fetches for the anchor ZIP.
    */
   nightlyPublixStoreNumber?: string | null;
+  pageRetryBudgetMs?: number;
+  rotationStartedOn?: string | null;
 }): Promise<SameAdRunResult> {
   const started = Date.now();
   const gapMs = input.gapMs ?? 0;
@@ -155,6 +167,8 @@ export async function runSameAdCheck(input: {
   let stoppedStatus: 403 | 429 | null = null;
   const rows: SameAdCheckRow[] = [];
   const mergesByChain = new Map<string, number>();
+  const sampleLogLines: string[] = [];
+  const pageRetryBudgetMs = input.pageRetryBudgetMs ?? 0;
 
   const call = async <T>(read: () => Promise<T>): Promise<T | { kind: "stop"; status: 403 | 429 }> => {
     if (stoppedStatus !== null) {
@@ -237,6 +251,8 @@ export async function runSameAdCheck(input: {
           nightlyPublixStoreNumber: input.nightlyPublixStoreNumber ?? null,
           overlapSamePercent,
           read: (store) => call(() => input.fetchers.readStorePage(store, chain)),
+          sampleLogLines,
+          pageRetryBudgetMs,
         })),
       );
     }
@@ -279,6 +295,7 @@ export async function runSameAdCheck(input: {
       samplePerRun: samplePerGroup,
       history: input.history ?? [],
       stores: input.stores,
+      rotationStartedOn: input.rotationStartedOn ?? null,
     }),
     stoppedStatus,
   });
@@ -292,6 +309,7 @@ export async function runSameAdCheck(input: {
     stoppedStatus,
     summary,
     parkedFlyerLines,
+    sampleLogLines,
   };
 }
 
@@ -471,6 +489,8 @@ async function storePageRows(input: {
   nightlyPublixStoreNumber: string | null;
   overlapSamePercent: number;
   read: (store: SameAdStore) => Promise<StorePageAd | { kind: "stop"; status: 403 | 429 }>;
+  sampleLogLines: string[];
+  pageRetryBudgetMs: number;
 }): Promise<SameAdCheckRow[]> {
   const cluster = flyerZipClusterMemberSet({
     flyerZipCode: input.anchorZip,
@@ -525,6 +545,9 @@ async function storePageRows(input: {
       break;
     }
     reads.set(store.id, read);
+    input.sampleLogLines.push(
+      formatStorePageSampleLog(store.id, read, input.pageRetryBudgetMs),
+    );
   }
 
   const anchorRead = anchor ? reads.get(anchor.id) : undefined;
@@ -843,6 +866,7 @@ function morningClauses(
       detail: string | null;
     }[];
     stores: readonly SameAdStore[];
+    rotationStartedOn: string | null;
   },
 ): SameAdMorningClause[] {
   const byChain = new Map<string, SameAdCheckRow[]>();
@@ -879,6 +903,7 @@ function morningClauses(
             adWeek: rotation.adWeek,
             samplePerRun: rotation.samplePerRun,
             history: rotation.history,
+            rotationStartedOn: rotation.rotationStartedOn,
           });
     clauses.push({
       displayName: first.displayName,
@@ -911,11 +936,13 @@ function rotationCoverage(input: {
     match: string;
     detail: string | null;
   }[];
+  rotationStartedOn: string | null;
 }): {
   rotationChecked: number;
   rotationTotal: number;
   rotationChangeovers: number;
   rotationOverdue: boolean;
+  rotationStarting: boolean;
 } {
   const total = input.stores.length;
   const changeovers = rotationChangeoverCount(total, input.samplePerRun);
@@ -945,24 +972,66 @@ function rotationCoverage(input: {
     lastFull.set(row.storeId, input.adWeek);
   }
   const overdueAfter = shiftAdWeek(input.adWeek, -changeovers * 7);
+  const startedOn = input.rotationStartedOn;
+  const historySinceStart = startedOn
+    ? input.history.filter((row) => row.adWeek >= startedOn)
+    : input.history;
   const priorWeeks = new Set(
-    input.history
+    historySinceStart
       .filter((row) => input.stores.some((store) => store.id === row.storeId))
       .map((row) => row.adWeek),
   );
-  const rotationOverdue = input.stores.some((store) => {
-    const last = lastFull.get(store.id);
-    if (last) {
-      return last < overdueAfter;
-    }
-    return priorWeeks.size >= changeovers;
-  });
+  const changeoversSinceStart = startedOn
+    ? weeksBetween(startedOn, input.adWeek) + 1
+    : priorWeeks.size + 1;
+  const rotationStarting = Boolean(startedOn) && changeoversSinceStart < changeovers;
+  const rotationOverdue =
+    !rotationStarting &&
+    input.stores.some((store) => {
+      const last = lastFull.get(store.id);
+      if (last && (!startedOn || last >= startedOn)) {
+        return last < overdueAfter;
+      }
+      return priorWeeks.size >= changeovers;
+    });
   return {
     rotationChecked: input.stores.filter((store) => checked.has(store.id)).length,
     rotationTotal: total,
     rotationChangeovers: changeovers,
     rotationOverdue,
+    rotationStarting,
   };
+}
+
+function weeksBetween(startWeek: string, adWeek: string): number {
+  const start = Date.parse(`${startWeek}T00:00:00Z`);
+  const current = Date.parse(`${adWeek}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(current) || current < start) {
+    return 0;
+  }
+  return Math.floor((current - start) / (7 * 24 * 60 * 60 * 1000));
+}
+
+function formatStorePageSampleLog(
+  storeId: string,
+  read: Exclude<StorePageAd, { kind: "stop" }>,
+  budgetMs: number,
+): string {
+  const stats = "pageRead" in read ? read.pageRead : undefined;
+  const attempts = stats?.attempts ?? 1;
+  const sectionsLoaded = stats?.sectionsLoaded ?? 0;
+  const sectionsTimedOut = stats?.sectionsTimedOut ?? 0;
+  const elapsedMs = stats?.elapsedMs ?? 0;
+  const budget = stats?.budgetMs ?? budgetMs;
+  const result =
+    read.kind === "ad"
+      ? read.fullyLoaded
+        ? "loaded"
+        : PAGE_DID_NOT_FULLY_LOAD
+      : read.kind === "missing"
+        ? "missing"
+        : read.message;
+  return `[same-ad] ${storeId}: attempts ${attempts}; sections loaded ${sectionsLoaded}, timed out ${sectionsTimedOut}; ${elapsedMs} of ${budget} ms; ${result}`;
 }
 
 function parkedLines(rows: readonly SameAdCheckRow[]): string[] {
@@ -977,6 +1046,7 @@ function parkedLines(rows: readonly SameAdCheckRow[]): string[] {
       displayName: row.displayName,
       shopperRanked: row.shopperRanked,
       hasFlyer,
+      flippLookup: row.mode === "flipp_regional",
     });
     seen.add(row.chainId);
     if (line) {
@@ -990,6 +1060,7 @@ export function formatSameAdRunLog(result: SameAdRunResult): string[] {
   const lines = [
     result.summary ?? "Same-ad check finished with nothing to compare.",
     ...result.parkedFlyerLines,
+    ...result.sampleLogLines,
     `Requests: ${result.requestCount}. Time: ${result.durationMs} ms.`,
     "Prices were not copied. This check does not write price rows.",
   ];

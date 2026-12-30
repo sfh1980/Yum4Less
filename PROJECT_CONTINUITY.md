@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-30, ZIP+4 morning count, price-path invariant, and same-ad logs)
+
+**This slice (branch `fix/zip4-morning-count-and-invariants`, not on yum4less.com):** Weekly-ad admission, morning chain counts, readiness, Owner Check, and `/owner` coverage now use the shared active-ZIP rule, so a ZIP+4 postal code counts. Same-ad collapses a grocery-file Publix duplicate onto the locator row. The morning 0-row invariant counts only chains with a price path and lists them per chain; stores with no price source are an info line. Flipp URLs send the 5-digit ZIP. A ranked Flipp chain with no flyer says `Flipp listed no flyer for any active ZIP last night` and stays fail-soft. Same-ad logs the settings it read and one line per sampled store. Migration `058` records `rotation_started_on` so pre-rotation history cannot mark every store overdue. Out-of-scope logs are one summary line per job. `owner_price_approved` was not changed. `npm test` **1778/1778**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-29, Publix same-ad rotation on ZIP+4 and Walmart stack)
 
 **This slice (branch `feat/publix-same-ad-rotation`, not on yum4less.com):** The same-ad sample now rotates across in-scope stores by wait time. A skipped or partial page is not treated as checked. A partial Publix page is retried within `same_ad_settings.page_retry_limit` and `page_retry_budget_ms`, stays unconfirmed if it is still partial, and is first on the next run. The per-run cap is `same_ad_settings.sample_per_run` (migration `057`). N is `ceil(in-scope stores / sample_per_run)`. The morning line is `rotation: X of Y stores checked in the last N changeovers`. An in-scope store unchecked for more than N changeovers is Needs you. Out-of-scope Publix rows are already excluded by the active-ZIP rule, including ZIP+4 and a blank postal code that falls back to the saved outline. `owner_price_approved` was not changed. Stacked on `feat/reenable-walmart` after ZIP+4, outline fallback, the 20% mass-drop guard (`055`), and Walmart unpark (`056`). `npm test` **1768/1768**. Integration **94/94**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
@@ -480,6 +484,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-30 — ZIP+4 morning count, price-path invariant, and same-ad logs
+
+**Theme:** After pull requests 68–70 went live, the morning note still counted Publix as 6 of 6, treated every in-scope grocery pin as a 0-row miss, and marked Publix rotation overdue on the first rotation night.
+
+**Shipped:** Remaining postal compares go through `src/lib/active-zip-scope.ts`. Weekly-ad admission keeps ZIP+4 stores. Same-ad uses the grocery-file duplicate merge. The 0-row Needs you count is limited to chains with a weekly-ad or official price path. Flipp lookups send a 5-digit ZIP. Same-ad prints settings, per-store retry reasons, and `rotation starting` until N changeovers have passed since `058`. Out-of-scope stores log one summary line per job.
+
+**Limits:** Branch `fix/zip4-morning-count-and-invariants`. Not on yum4less.com. The live NAS was not queried. `owner_price_approved` was not changed. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1778/1778** (292 files). `npm run test:integration:reset` **94/94** (31 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped.
 
 ### 2026-12-29 — Publix same-ad rotation on the ZIP+4 and Walmart stack
 
@@ -4252,6 +4266,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (ZIP+4 morning count and invariants) | 2026-12-30 | **1778/1778** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-30 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-30 | **Pass** (exit 0). |
+| `npm run test:integration` (same slice) | 2026-12-30 | **94/94** pass (31 files) on `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-30 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-30 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-30 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (Publix same-ad rotation on ZIP+4 stack) | 2026-12-29 | **1768/1768** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-29 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-29 | **Pass** (exit 0). |

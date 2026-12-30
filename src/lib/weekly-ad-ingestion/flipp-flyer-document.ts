@@ -5,6 +5,7 @@
  * Item-name votes are a cross-check. When they disagree, the categories win.
  */
 
+import { normalizeStorePostalCode } from "@/lib/active-zip-scope";
 import {
   flyerIncludesGroceryCategory,
   flyerLooksLikeNonGroceryDepartment,
@@ -79,7 +80,10 @@ export function buildFlippFlyerDocumentUrl(input: {
     `${FLIPP_FLYER_DOCUMENT_ORIGIN}/flipp/flyers/${input.flyerId}`,
   );
   url.searchParams.set("locale", "en-us");
-  url.searchParams.set("postal_code", input.postalCode);
+  url.searchParams.set(
+    "postal_code",
+    normalizeStorePostalCode(input.postalCode) ?? input.postalCode,
+  );
   return url.toString();
 }
 

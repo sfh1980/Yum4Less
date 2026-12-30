@@ -18,6 +18,7 @@ import { retailerStoreNumber } from "@/lib/same-ad/same-ad-group";
 import {
   publixPageIsPartial,
   readStorePageWithRetries,
+  sectionReadCounts,
 } from "@/lib/same-ad/same-ad-page-retry";
 import { loadSameAdSettings } from "@/lib/same-ad/same-ad-repository";
 import { readSameAdHttp, SameAdBlockedError } from "@/lib/same-ad/same-ad-http";
@@ -131,8 +132,16 @@ async function readPublixPage(store: SameAdStore): Promise<StorePageAd> {
           networkJsonBodies: page.networkJsonBodies,
         });
         const fullyLoaded = !publixPageIsPartial(page.sectionLogs);
+        const counts = sectionReadCounts(page.sectionLogs);
+        const pageRead = {
+          attempts: 1,
+          sectionsLoaded: counts.sectionsLoaded,
+          sectionsTimedOut: counts.sectionsTimedOut,
+          elapsedMs: 0,
+          budgetMs: settings.pageRetryBudgetMs,
+        };
         if (offers.length === 0 && fullyLoaded) {
-          return { kind: "missing" };
+          return { kind: "missing", pageRead };
         }
         return {
           kind: "ad",
@@ -140,6 +149,7 @@ async function readPublixPage(store: SameAdStore): Promise<StorePageAd> {
           validFrom: offers.find((offer) => offer.validFrom)?.validFrom ?? null,
           validThrough: offers.find((offer) => offer.validThrough)?.validThrough ?? null,
           fullyLoaded,
+          pageRead,
         };
       },
     });

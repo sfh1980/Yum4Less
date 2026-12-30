@@ -3,18 +3,22 @@ import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
   logOutOfScopeStore,
+  logOutOfScopeSummary,
   resolveStoreActiveZip,
   restoreStoresWhoseZipBecameActive,
+  type StoreScopeDecision,
 } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import { loadCachedTouchingZips } from "@/lib/geo/zcta-neighbors";
 import {
+  collapseGroceryFileDuplicateStores,
   groceryMergeChainsFromRegistry,
   knownChainForExistingStore,
 } from "@/lib/grocery-file-same-chain-merge";
 import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import { sameAdMode } from "@/lib/same-ad/same-ad-mode";
 import {
+  ensureSameAdRotationStarted,
   loadPriorCheckedStoreIds,
   loadSameAdHistory,
   loadSameAdSettings,
@@ -33,6 +37,7 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   samplePerRun: number;
   pageRetryLimit: number;
   pageRetryBudgetMs: number;
+  rotationStartedOn: string | null;
   priorCheckedStoreIds: Set<string>;
   history: SameAdHistoryRow[];
 }> {
@@ -90,7 +95,14 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   if (scope.ok) {
     await restoreStoresWhoseZipBecameActive(scope);
   }
-  const stores: SameAdStore[] = [];
+  const scoped: Array<
+    SameAdStore & {
+      name: string;
+      sourceName: string | null;
+      identitySourceNames: string[];
+    }
+  > = [];
+  const dropped: StoreScopeDecision[] = [];
   for (const row of storesResult.rows) {
     const latitude = finiteCoordinate(row.latitude);
     const longitude = finiteCoordinate(row.longitude);
@@ -102,6 +114,7 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
     };
     const decision = decideStoreActiveZipScope(storeInput, scope);
     if (!decision.inScope) {
+      dropped.push(decision);
       logOutOfScopeStore("same-ad-check", { id: row.id }, decision);
       continue;
     }
@@ -125,15 +138,34 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
     if (!chainId || !chainIds.has(chainId)) {
       continue;
     }
-    stores.push({
+    scoped.push({
       id: row.id,
+      name: row.name,
       chainId,
       zipCode: hasZip ? zipCode : "",
       sourceStoreId: row.source_store_id,
+      sourceName: row.source_name,
+      identitySourceNames: row.identity_sources ?? [],
       latitude,
       longitude,
     });
   }
+  logOutOfScopeSummary("same-ad-check", dropped);
+  const stores: SameAdStore[] = collapseGroceryFileDuplicateStores(
+    scoped.map((store) => ({
+      ...store,
+      latitude: store.latitude ?? Number.NaN,
+      longitude: store.longitude ?? Number.NaN,
+    })),
+    mergeChains,
+  ).map((store) => ({
+    id: store.id,
+    chainId: store.chainId,
+    zipCode: store.zipCode,
+    sourceStoreId: store.sourceStoreId,
+    latitude: store.latitude,
+    longitude: store.longitude,
+  }));
 
   const touching = await loadCachedTouchingZips(zipCodes);
   const touchingByZip = touching.ok
@@ -143,7 +175,14 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
   const priorCheckedStoreIds = new Set(
     input?.adWeek ? await loadPriorCheckedStoreIds(input.adWeek) : [],
   );
-  const history = input?.adWeek ? await loadSameAdHistory(input.adWeek) : [];
+  const rotationStartedOn = input?.adWeek
+    ? await ensureSameAdRotationStarted(input.adWeek)
+    : settings.rotationStartedOn;
+  const history = input?.adWeek
+    ? (await loadSameAdHistory(input.adWeek)).filter(
+        (row) => !rotationStartedOn || row.adWeek >= rotationStartedOn,
+      )
+    : [];
 
   return {
     anchorZip: zipCodes[0] ?? null,
@@ -156,6 +195,7 @@ export async function loadSameAdPlan(input?: { adWeek?: string }): Promise<{
     samplePerRun: settings.samplePerRun,
     pageRetryLimit: settings.pageRetryLimit,
     pageRetryBudgetMs: settings.pageRetryBudgetMs,
+    rotationStartedOn,
     priorCheckedStoreIds,
     history,
   };

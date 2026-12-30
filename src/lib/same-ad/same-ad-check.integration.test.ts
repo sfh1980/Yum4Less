@@ -17,6 +17,7 @@ const result: SameAdRunResult = {
   stoppedStatus: null,
   summary: "Same-ad check: Food Lion 1/1 ZIPs match.",
   parkedFlyerLines: ["Walmart: a flyer is listed for at least one active ZIP."],
+  sampleLogLines: [],
   rows: [
     {
       chainId: "food-lion",
@@ -45,6 +46,7 @@ describe("same-ad save", () => {
       samplePerRun: 3,
       pageRetryLimit: 2,
       pageRetryBudgetMs: 45000,
+      rotationStartedOn: null,
     });
   });
 

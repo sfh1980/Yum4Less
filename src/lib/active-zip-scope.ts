@@ -243,6 +243,18 @@ export function resolveStoreActiveZip(
   return null;
 }
 
+/** True when the shared rule puts this store in `zip5`. ZIP+4 uses the first 5 digits. */
+export function storeBelongsToActiveZip(
+  store: StoreScopeInput,
+  zip5: string,
+  snapshot: ActiveZipScopeSnapshot,
+): boolean {
+  if (!decideStoreActiveZipScope(store, snapshot).inScope) {
+    return false;
+  }
+  return resolveStoreActiveZip(store, snapshot) === zip5;
+}
+
 /**
  * SQL form of the postal-code half of the same rule, for price and freshness counts.
  * ZIP+4 compares the first 5 digits. Hidden rows stay out until restore clears the stamp.
@@ -463,7 +475,45 @@ export function logOutOfScopeStore(
     return;
   }
   const id = store.id?.trim() || "(no id)";
-  console.info(`[active-zip-scope:${surface}] ${id} out of scope: ${decision.reason}`);
+  console.debug(`[active-zip-scope:${surface}] ${id} out of scope: ${decision.reason}`);
+}
+
+export function summarizeOutOfScopeReasons(
+  decisions: readonly StoreScopeDecision[],
+): { total: number; missingPostal: number; otherZip: number } {
+  let missingPostal = 0;
+  let otherZip = 0;
+  for (const decision of decisions) {
+    if (decision.inScope) {
+      continue;
+    }
+    if (
+      decision.reason === "missing postal code" ||
+      decision.reason.startsWith("no saved outline")
+    ) {
+      missingPostal += 1;
+    } else if (decision.reason.includes("is not an active ZIP")) {
+      otherZip += 1;
+    }
+  }
+  return {
+    total: decisions.filter((decision) => !decision.inScope).length,
+    missingPostal,
+    otherZip,
+  };
+}
+
+export function logOutOfScopeSummary(
+  surface: string,
+  decisions: readonly StoreScopeDecision[],
+): void {
+  const summary = summarizeOutOfScopeReasons(decisions);
+  if (summary.total === 0) {
+    return;
+  }
+  console.info(
+    `[active-zip-scope:${surface}] out of scope: ${summary.total} (missing postal code ${summary.missingPostal}, other ZIP ${summary.otherZip})`,
+  );
 }
 
 export function filterStoresInActiveZipScope<T extends StoreScopeInput>(
@@ -472,14 +522,17 @@ export function filterStoresInActiveZipScope<T extends StoreScopeInput>(
   surface: string,
 ): T[] {
   const kept: T[] = [];
+  const dropped: StoreScopeDecision[] = [];
   for (const store of stores) {
     const decision = decideStoreActiveZipScope(store, snapshot);
     if (decision.inScope) {
       kept.push(store);
       continue;
     }
+    dropped.push(decision);
     logOutOfScopeStore(surface, store, decision);
   }
+  logOutOfScopeSummary(surface, dropped);
   return kept;
 }
 

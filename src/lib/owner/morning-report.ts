@@ -1217,7 +1217,9 @@ export function composeMorningReport(input: MorningReportInput): {
     !input.discordConfigured ||
     cloudflare?.needsAttention === true ||
     input.scopeInvariantNeedsYou === true ||
-    (input.adGroupLines ?? []).some((line) => /no flyer listed/i.test(line)) ||
+    (input.adGroupLines ?? []).some((line) =>
+      /no flyer listed|listed no flyer/i.test(line),
+    ) ||
     (input.sameAdLines ?? []).some((line) => /rotation overdue/i.test(line));
 
   lines.push(needsAttention ? "Needs you." : "Nothing needs you.");

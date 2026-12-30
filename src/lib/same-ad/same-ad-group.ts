@@ -626,6 +626,7 @@ export type SameAdMorningClause = {
   rotationTotal?: number;
   rotationChangeovers?: number;
   rotationOverdue?: boolean;
+  rotationStarting?: boolean;
 };
 
 export function sameAdMorningLine(input: {
@@ -663,7 +664,11 @@ export function formatSameAdChainLine(clause: SameAdMorningClause): string {
     clause.rotationTotal === undefined || clause.rotationChangeovers === undefined
       ? ""
       : `; rotation: ${clause.rotationChecked ?? 0} of ${clause.rotationTotal} stores checked in the last ${clause.rotationChangeovers} changeovers${
-          clause.rotationOverdue ? "; rotation overdue" : ""
+          clause.rotationStarting
+            ? "; rotation starting"
+            : clause.rotationOverdue
+              ? "; rotation overdue"
+              : ""
         }`;
   return `${clause.displayName}: ${groupPart}; ${counts}; ${merges}${skipped}${rotation}`;
 }
@@ -696,13 +701,21 @@ export function countAdGroupsByState(input: {
     .map(([state, count]) => ({ state, count }));
 }
 
+export function flippNoFlyerLine(displayName: string): string {
+  return `${displayName}: Flipp listed no flyer for any active ZIP last night`;
+}
+
 export function parkedFlyerLine(input: {
   displayName: string;
   shopperRanked: boolean;
   hasFlyer: boolean;
+  flippLookup?: boolean;
 }): string | null {
-  if (input.shopperRanked || !input.hasFlyer) {
-    return null;
+  if (!input.shopperRanked && input.hasFlyer) {
+    return `${input.displayName}: a flyer is listed for at least one active ZIP.`;
   }
-  return `${input.displayName}: a flyer is listed for at least one active ZIP.`;
+  if (input.shopperRanked && !input.hasFlyer && input.flippLookup) {
+    return flippNoFlyerLine(input.displayName);
+  }
+  return null;
 }

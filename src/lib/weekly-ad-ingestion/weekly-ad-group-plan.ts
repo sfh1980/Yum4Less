@@ -386,8 +386,8 @@ export function morningAdGroupSentence(chain: MorningAdGroupFact): string | null
     const missingStores = missing.reduce((sum, group) => sum + group.storeCount, 0);
     parts.push(
       missingStores > 0
-        ? `no flyer listed (${missingStores} ${missingStores === 1 ? "store" : "stores"})`
-        : "no flyer listed",
+        ? `Flipp listed no flyer for any active ZIP last night (${missingStores} ${missingStores === 1 ? "store" : "stores"})`
+        : "Flipp listed no flyer for any active ZIP last night",
     );
   }
   if (waiting.length > 0 && priced.length > 0) {

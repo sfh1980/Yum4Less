@@ -779,10 +779,14 @@ describe("morning report", () => {
           freshFlyerCount: 0,
         }),
       ],
-      adGroupLines: ["Walmart: no flyer listed (11 stores)"],
+      adGroupLines: [
+        "Walmart: Flipp listed no flyer for any active ZIP last night (11 stores)",
+      ],
     });
 
-    expect(note.body).toContain("Walmart: no flyer listed (11 stores)");
+    expect(note.body).toContain(
+      "Walmart: Flipp listed no flyer for any active ZIP last night (11 stores)",
+    );
     expect(note.body).toContain("Needs you.");
     expect(note.body).not.toContain("consider turning it back on");
     expect(note.needsAttention).toBe(true);

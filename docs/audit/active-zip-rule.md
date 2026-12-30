@@ -1,6 +1,6 @@
 # Active-ZIP rule audit
 
-Date: 2026-12-29. Branch: `feat/active-zip-scope`.
+Date: 2026-12-30. Branch: `fix/zip4-morning-count-and-invariants`.
 
 Owner rule: only act on stores within the active ZIPs. No radius widening.
 
@@ -73,3 +73,5 @@ Owner Check of a ZIP that is not active yet still previews pins that belong to t
 Hidden rows (`stores.out_of_scope_at`) stay unused until their ZIP is active again. Cleanup: `scripts/out-of-scope-stores.ts` (dry run by default).
 
 CI, integration, and e2e skip live Census ZCTA fetch. `db/ci/014_ci_bootstrap_stores.sql` seeds fixture outlines for the bootstrap ZIPs so map-catalog fill and the blank-postal outline fallback can look up ZIP membership without a live request. A missing outline is still reported; it does not silently drop a store.
+
+2026-12-30 follow-up: weekly-ad admission, morning chain counts, readiness, Owner Check, and `/owner` coverage ZIP fence use `storeBelongsToActiveZip` or `normalizeStorePostalCode`. A ZIP+4 store is counted. Out-of-scope jobs print one summary line; per-store lines are debug.

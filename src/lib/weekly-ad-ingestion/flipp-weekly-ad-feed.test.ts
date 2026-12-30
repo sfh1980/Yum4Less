@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildFlippFlyersUrl,
   buildFlippWeeklyAdSearchUrl,
   fetchFlippSearchOffersForMerchant,
   flippFlyerList,
@@ -26,6 +27,18 @@ describe("flipp-weekly-ad-feed", () => {
     ).toBe(
       "https://backflipp.wishabi.com/flipp/items/search?locale=en-us&postal_code=23111&flyer_id=7941582",
     );
+  });
+
+  it("sends only the 5-digit ZIP to Flipp", () => {
+    expect(buildFlippFlyersUrl("23005-1234")).toBe(
+      "https://backflipp.wishabi.com/flipp/flyers?locale=en-us&postal_code=23005",
+    );
+    expect(
+      buildFlippWeeklyAdSearchUrl({ zipCode: "23005-1234", merchantName: "Walmart" }),
+    ).toContain("postal_code=23005");
+    expect(
+      buildFlippWeeklyAdSearchUrl({ zipCode: "23005-1234", merchantName: "Walmart" }),
+    ).not.toContain("23005-1234");
   });
 
   it("parses priced Flipp weekly-ad items with directional labels", () => {

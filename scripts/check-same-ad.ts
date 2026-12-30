@@ -60,6 +60,9 @@ async function main() {
     return;
   }
 
+  console.log(
+    `Same-ad settings: sample_per_run=${plan.samplePerRun}, page_retry_limit=${plan.pageRetryLimit}, page_retry_budget_ms=${plan.pageRetryBudgetMs}, rotation_started_on=${plan.rotationStartedOn ?? "unset"}`,
+  );
   const nightlyPublixStoreNumber = await nightlyPublixStoreNumberFor(plan.anchorZip, plan.chains);
   const { createLiveSameAdFetchers } = await import("../src/lib/same-ad/same-ad-live");
   const result = await runSameAdCheck({
@@ -78,6 +81,8 @@ async function main() {
     priorCheckedStoreIds: plan.priorCheckedStoreIds,
     history: plan.history,
     nightlyPublixStoreNumber,
+    pageRetryBudgetMs: plan.pageRetryBudgetMs,
+    rotationStartedOn: plan.rotationStartedOn,
   });
 
   for (const line of formatSameAdRunLog(result)) {

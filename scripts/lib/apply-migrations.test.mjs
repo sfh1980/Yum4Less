@@ -239,6 +239,13 @@ describe("migrationEffectPresent", () => {
       }),
     ).toBe(true);
     expect(
+      migrationEffectPresent("058", {
+        ...db,
+        columnExists: (table, column) =>
+          table === "same_ad_settings" && column === "rotation_started_on",
+      }),
+    ).toBe(true);
+    expect(
       migrationEffectPresent("055", {
         ...db,
         tableExists: (name) =>

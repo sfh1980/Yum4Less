@@ -1,3 +1,4 @@
+import { normalizeStorePostalCode } from "@/lib/active-zip-scope";
 import type { WeeklyAdRawOffer } from "@/lib/weekly-ad-ingestion/weekly-ad-ingestion-types";
 import { fetchWithRetries } from "@/lib/weekly-ad-ingestion/weekly-ad-fetch-helpers";
 
@@ -37,6 +38,10 @@ export type FlippFlyersResponse = {
   flyers?: FlippFlyerSummary[];
 };
 
+function flippPostalCode(zipCode: string): string {
+  return normalizeStorePostalCode(zipCode) ?? zipCode.trim();
+}
+
 export function buildFlippWeeklyAdSearchUrl(input: {
   zipCode: string;
   merchantName?: string;
@@ -44,7 +49,7 @@ export function buildFlippWeeklyAdSearchUrl(input: {
 }) {
   const url = new URL(FLIPP_WEEKLY_AD_SEARCH_URL);
   url.searchParams.set("locale", "en-us");
-  url.searchParams.set("postal_code", input.zipCode);
+  url.searchParams.set("postal_code", flippPostalCode(input.zipCode));
   if (input.merchantName) {
     url.searchParams.set("q", input.merchantName);
   }
@@ -57,7 +62,7 @@ export function buildFlippWeeklyAdSearchUrl(input: {
 export function buildFlippFlyersUrl(zipCode: string) {
   const url = new URL("https://backflipp.wishabi.com/flipp/flyers");
   url.searchParams.set("locale", "en-us");
-  url.searchParams.set("postal_code", zipCode);
+  url.searchParams.set("postal_code", flippPostalCode(zipCode));
   return url.toString();
 }
 

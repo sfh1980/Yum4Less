@@ -16,7 +16,7 @@ import { listActiveMarketZipCodes, listIngestMarkets } from "@/lib/active-market
 import {
   decideStoreActiveZipScope,
   loadActiveZipScopeSnapshot,
-  normalizeStorePostalCode,
+  resolveStoreActiveZip,
   zipOutlineContainsPoint,
 } from "@/lib/active-zip-scope";
 import {
@@ -203,7 +203,17 @@ export async function loadAreaReadinessReport(): Promise<AreaReadinessReport> {
       ) {
         continue;
       }
-      if (normalizeStorePostalCode(row.postal_code) !== zipCode) {
+      if (
+        resolveStoreActiveZip(
+          {
+            id: row.id,
+            postalCode: row.postal_code,
+            latitude: row.latitude,
+            longitude: row.longitude,
+          },
+          scope,
+        ) !== zipCode
+      ) {
         continue;
       }
       if (

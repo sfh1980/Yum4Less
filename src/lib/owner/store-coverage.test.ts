@@ -215,7 +215,7 @@ describe("filterStoreCoverageRows", () => {
         name: "Kroger",
         sourceName: "kroger-weekly-ad-scrape",
         city: "Mechanicsville",
-        postalCode: "23111",
+        postalCode: "23111-2421",
         freshSaleCount: 8,
       }),
       registry,

@@ -62,4 +62,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "055_active_zip_scope_guard.sql",
   "056_unpark_walmart.sql",
   "057_same_ad_rotation.sql",
+  "058_same_ad_rotation_started.sql",
 ] as const;

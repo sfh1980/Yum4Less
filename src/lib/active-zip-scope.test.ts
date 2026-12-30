@@ -3,7 +3,9 @@ import {
   classifyStoreActiveZipDrop,
   decideStoreActiveZipScope,
   normalizeStorePostalCode,
+  storeBelongsToActiveZip,
   storeIsInActiveZipScope,
+  summarizeOutOfScopeReasons,
   type ActiveZipScopeSnapshot,
 } from "@/lib/active-zip-scope";
 import { buildActiveZipScopeImpactReport } from "@/lib/active-zip-scope-impact";
@@ -50,6 +52,9 @@ describe("active ZIP store scope", () => {
       storeIsInActiveZipScope({ ...store, postalCode: "23111-2421" }, active),
     ).toBe(true);
     expect(normalizeStorePostalCode("23231-2421")).toBe("23231");
+    expect(
+      storeBelongsToActiveZip({ ...store, postalCode: "23111-2421" }, "23111", active),
+    ).toBe(true);
   });
 
   it("rejects a ZIP+4 postal code whose first 5 digits are not an active ZIP", () => {
@@ -189,5 +194,18 @@ describe("active ZIP scope impact report", () => {
     expect(kroger).toMatchObject({ priced: 1, kept: 0, dropped: 1 });
     expect(kroger?.dropsByReason["other ZIP"]).toBe(1);
     expect(report.groceryFileKept).toBe(1);
+  });
+});
+
+describe("out of scope summary", () => {
+  it("counts missing postal codes and other ZIPs", () => {
+    expect(
+      summarizeOutOfScopeReasons([
+        { inScope: false, reason: "missing postal code" },
+        { inScope: false, reason: "postal code 23112 is not an active ZIP" },
+        { inScope: false, reason: "postal code 23231 is not an active ZIP" },
+        { inScope: true, reason: "in scope" },
+      ]),
+    ).toEqual({ total: 3, missingPostal: 1, otherZip: 2 });
   });
 });
