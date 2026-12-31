@@ -12,9 +12,11 @@ import {
 import {
   appendMorningIssue,
   applyOutsideResultToMorningNote,
+  formatExternalCheckDetail,
   isDiscordWebhookUrl,
   morningReportDate,
   outsideChecksAreReported,
+  parseExternalCheckDetail,
   type MorningCheckState,
 } from "@/lib/owner/morning-report";
 import { publicApiErrorResponse } from "@/lib/public-api-error";
@@ -47,6 +49,7 @@ export async function POST(request: Request) {
     codeTests?: unknown;
     siteCheck?: unknown;
     detail?: unknown;
+    overrideLine?: unknown;
   };
   if (
     typeof body.codeTests !== "string" ||
@@ -60,8 +63,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const detail =
+  const rawDetail =
     typeof body.detail === "string" ? body.detail.trim().slice(0, 500) : "";
+  const overrideLine =
+    typeof body.overrideLine === "string"
+      ? body.overrideLine.trim().slice(0, 400)
+      : "";
+  const parsedDetail = parseExternalCheckDetail(rawDetail);
+  const detail = formatExternalCheckDetail({
+    codeTestsDetail: parsedDetail.codeTestsDetail || rawDetail,
+    overrideLine: overrideLine || parsedDetail.overrideLine,
+  });
 
   const codeTests = body.codeTests as MorningCheckState;
   const siteCheck = body.siteCheck as MorningCheckState;
@@ -79,10 +91,13 @@ export async function POST(request: Request) {
       const discordConfigured = isDiscordWebhookUrl(
         process.env.YUM4LESS_MORNING_DISCORD_WEBHOOK_URL,
       );
+      const noteDetail = parseExternalCheckDetail(detail);
       let note = applyOutsideResultToMorningNote(existing.body, {
         codeTests,
         siteCheck,
         discordConfigured,
+        codeTestsDetail: noteDetail.codeTestsDetail,
+        overrideLine: noteDetail.overrideLine,
       });
       if (note.body !== existing.body) {
         if (discordConfigured && outsideChecksAreReported(codeTests, siteCheck)) {

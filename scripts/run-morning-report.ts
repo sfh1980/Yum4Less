@@ -32,6 +32,7 @@ import {
   morningReportDate,
   morningWeekday,
   datedOutsideCheckLine,
+  parseExternalCheckDetail,
   isBeforeOutsideCheckCutoff,
   outsideCheckWhenLabel,
   outsideChecksAreReported,
@@ -253,6 +254,7 @@ export async function runMorningReport(): Promise<void> {
     : 0;
   const todayCodeTests = external?.codeTests ?? "not_reported";
   const todaySiteCheck = external?.siteCheck ?? "not_reported";
+  const todayDetail = parseExternalCheckDetail(external?.detail);
   const outsideMissing =
     todayCodeTests === "not_reported" || todaySiteCheck === "not_reported";
   const outsideCheckPending = outsideMissing && isBeforeOutsideCheckCutoff(new Date());
@@ -268,10 +270,14 @@ export async function runMorningReport(): Promise<void> {
     if (prior) {
       const when = outsideCheckWhenLabel(reportDate, prior.checkDate);
       if (todayCodeTests === "not_reported") {
-        codeTestsLine = datedOutsideCheckLine(
-          prior.codeTests === "passed" ? "Code tests passed." : "Code tests failed.",
-          when,
-        );
+        const priorDetail = parseExternalCheckDetail(prior.detail);
+        const failedLine =
+          prior.codeTests === "passed"
+            ? "Code tests passed."
+            : priorDetail.codeTestsDetail
+              ? `Code tests failed: ${priorDetail.codeTestsDetail.replace(/\.+$/, "")}.`
+              : "Code tests failed.";
+        codeTestsLine = datedOutsideCheckLine(failedLine, when);
       }
       if (todaySiteCheck === "not_reported") {
         siteCheckLine = datedOutsideCheckLine(
@@ -357,6 +363,10 @@ export async function runMorningReport(): Promise<void> {
     outsideCheckPending,
     ...(codeTestsLine ? { codeTestsLine } : {}),
     ...(siteCheckLine ? { siteCheckLine } : {}),
+    ...(todayDetail.codeTestsDetail
+      ? { codeTestsDetail: todayDetail.codeTestsDetail }
+      : {}),
+    ...(todayDetail.overrideLine ? { overrideLine: todayDetail.overrideLine } : {}),
     lastNightOk,
     pricesFresh,
     addDay,
