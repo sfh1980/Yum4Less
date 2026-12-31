@@ -85,6 +85,23 @@ jobs:
 
       - name: Audit dependencies
         run: npm run audit:high
+        env:
+          YUM4LESS_AUDIT_SUMMARY_PATH: ${{ runner.temp }}/audit-high-summary.json
+
+      - name: Check npm overrides
+        run: npm run check:overrides
+        env:
+          YUM4LESS_OVERRIDE_SUMMARY_PATH: ${{ runner.temp }}/override-check-summary.json
+
+      - name: Save audit and override summaries
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daily-checks-audit
+          path: |
+            ${{ runner.temp }}/audit-high-summary.json
+            ${{ runner.temp }}/override-check-summary.json
+          if-no-files-found: ignore
 
       - name: Run tests
         run: npm test
@@ -164,9 +181,25 @@ jobs:
     needs: [skip-check, verify, integration, e2e, site]
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Download audit and override summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: daily-checks-audit
+          path: ${{ runner.temp }}/daily-checks-audit
+
       - name: Save the outside result for the morning note
         env:
           ADMIN_KEY: ${{ secrets.YUM4LESS_FEEDBACK_ADMIN_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$ADMIN_KEY" ]; then
             echo "YUM4LESS_FEEDBACK_ADMIN_KEY is not set. The morning note will say the outside checks were not reported."
@@ -180,8 +213,18 @@ jobs:
           if [ "${{ needs.site.result }}" = "success" ]; then
             site="passed"
           fi
+          detail=""
+          override=""
+          if [ "$code" = "failed" ]; then
+            gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" > "${{ runner.temp }}/daily-checks-jobs.json"
+            detail="$(node scripts/ops/daily-checks-failure-detail.mjs "${{ runner.temp }}/daily-checks-jobs.json" "${{ runner.temp }}/daily-checks-audit/audit-high-summary.json")"
+          fi
+          if [ -f "${{ runner.temp }}/daily-checks-audit/override-check-summary.json" ]; then
+            override="$(node -e "const s=require(process.argv[1]); if (s.needsYou && s.line) process.stdout.write(s.line)" "${{ runner.temp }}/daily-checks-audit/override-check-summary.json")"
+          fi
+          payload="$(node -e "const detail=process.argv[1]||''; const override=process.argv[2]||''; const body={codeTests:process.argv[3], siteCheck:process.argv[4]}; if(detail) body.detail=detail; if(override) body.overrideLine=override; process.stdout.write(JSON.stringify(body))" "$detail" "$override" "$code" "$site")"
           curl --fail --silent --show-error --max-time 20 \
             -X POST "https://yum4less.com/api/owner/morning-report/external" \
             -H "Authorization: Bearer ${ADMIN_KEY}" \
             -H "content-type: application/json" \
-            -d "{\"codeTests\":\"${code}\",\"siteCheck\":\"${site}\"}"
+            -d "${payload}"

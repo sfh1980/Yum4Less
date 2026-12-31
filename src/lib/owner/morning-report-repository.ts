@@ -34,13 +34,15 @@ function dateText(value: Date | string): string {
 export async function readExternalCheck(reportDate: string): Promise<{
   codeTests: MorningCheckState;
   siteCheck: MorningCheckState;
+  detail: string;
 } | null> {
   const result = await getDbPool().query<{
     code_tests: MorningCheckState;
     site_check: MorningCheckState;
+    detail: string;
   }>(
     `
-      select code_tests, site_check
+      select code_tests, site_check, detail
       from morning_external_checks
       where check_date = $1::date
     `,
@@ -50,7 +52,11 @@ export async function readExternalCheck(reportDate: string): Promise<{
   if (!row) {
     return null;
   }
-  return { codeTests: row.code_tests, siteCheck: row.site_check };
+  return {
+    codeTests: row.code_tests,
+    siteCheck: row.site_check,
+    detail: row.detail ?? "",
+  };
 }
 
 /** Newest outside check before this morning whose code tests and site check both arrived. */
@@ -58,14 +64,16 @@ export async function readLatestExternalCheckBefore(reportDate: string): Promise
   checkDate: string;
   codeTests: MorningCheckState;
   siteCheck: MorningCheckState;
+  detail: string;
 } | null> {
   const result = await getDbPool().query<{
     check_date: Date | string;
     code_tests: MorningCheckState;
     site_check: MorningCheckState;
+    detail: string;
   }>(
     `
-      select check_date, code_tests, site_check
+      select check_date, code_tests, site_check, detail
       from morning_external_checks
       where check_date < $1::date
         and code_tests <> 'not_reported'
@@ -83,6 +91,7 @@ export async function readLatestExternalCheckBefore(reportDate: string): Promise
     checkDate: dateText(row.check_date),
     codeTests: row.code_tests,
     siteCheck: row.site_check,
+    detail: row.detail ?? "",
   };
 }
 

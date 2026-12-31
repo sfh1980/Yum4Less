@@ -1065,6 +1065,10 @@ export type MorningReportInput = {
   outsideCheckPending?: boolean;
   codeTestsLine?: string;
   siteCheckLine?: string;
+  /** Outside-check detail: failing step, and for audit the package and advisory. */
+  codeTestsDetail?: string;
+  /** Stale or vulnerable npm override line. Sets Needs you. */
+  overrideLine?: string;
   /** Latest same-ad check. Informational. Does not set Needs you. */
   sameAdLines?: readonly string[];
   /** Last night's ad-group outcomes. Informational. Does not set Needs you. */
@@ -1079,8 +1083,13 @@ export function composeMorningReport(input: MorningReportInput): {
   needsAttention: boolean;
 } {
   const lines: string[] = [`${input.weekday} morning`];
-  lines.push(input.codeTestsLine ?? codeLine(input.codeTests));
+  lines.push(
+    input.codeTestsLine ?? codeLine(input.codeTests, input.codeTestsDetail),
+  );
   lines.push(input.siteCheckLine ?? siteLine(input.siteCheck));
+  if (input.overrideLine?.trim()) {
+    lines.push(input.overrideLine.trim());
+  }
   lines.push(
     input.lastNightOk ? "Last night finished." : "Last night did not finish.",
   );
@@ -1220,7 +1229,8 @@ export function composeMorningReport(input: MorningReportInput): {
     (input.adGroupLines ?? []).some((line) =>
       /no flyer listed|listed no flyer/i.test(line),
     ) ||
-    (input.sameAdLines ?? []).some((line) => /rotation overdue/i.test(line));
+    (input.sameAdLines ?? []).some((line) => /rotation overdue/i.test(line)) ||
+    Boolean(input.overrideLine?.trim());
 
   lines.push(needsAttention ? "Needs you." : "Nothing needs you.");
   return { body: lines.join("\n"), needsAttention };
@@ -1237,7 +1247,7 @@ export function composeMissedMorningReport(weekday: string): {
 }
 
 const CODE_LINE =
-  /^Code tests (?:passed|failed|were not reported)(?: \([^)]+\))?\.$/;
+  /^Code tests (?:passed|failed|were not reported)(?:: .+)?(?: \([^)]+\))?\.$/;
 const SITE_LINE =
   /^(?:The site answered from outside|The site did not answer from outside|The outside site check was not reported)(?: \([^)]+\))?\.$/;
 
@@ -1313,6 +1323,8 @@ export function applyOutsideResultToMorningNote(
     codeTests: MorningCheckState;
     siteCheck: MorningCheckState;
     discordConfigured: boolean;
+    codeTestsDetail?: string;
+    overrideLine?: string;
   },
 ): { body: string; needsAttention: boolean } {
   const lines = body
@@ -1322,14 +1334,15 @@ export function applyOutsideResultToMorningNote(
         line !== DISCORD_MISSING_LINE &&
         line !== "Discord did not accept the note." &&
         !/^The outside check was still missing after \d{2}:\d{2}\.$/.test(line) &&
-        !/^(?:Nothing needs you|Needs you)\.$/.test(line),
+        !/^(?:Nothing needs you|Needs you)\.$/.test(line) &&
+        !line.startsWith("Override check:"),
     );
   let replacedCode = false;
   let replacedSite = false;
   const next = lines.map((line) => {
     if (!replacedCode && CODE_LINE.test(line)) {
       replacedCode = true;
-      return codeLine(input.codeTests);
+      return codeLine(input.codeTests, input.codeTestsDetail);
     }
     if (!replacedSite && SITE_LINE.test(line)) {
       replacedSite = true;
@@ -1338,7 +1351,15 @@ export function applyOutsideResultToMorningNote(
     return line;
   });
   if (!replacedCode) {
-    next.splice(Math.min(1, next.length), 0, codeLine(input.codeTests));
+    next.splice(
+      Math.min(1, next.length),
+      0,
+      codeLine(input.codeTests, input.codeTestsDetail),
+    );
+  }
+  if (input.overrideLine?.trim()) {
+    const siteIndex = next.findIndex((line) => SITE_LINE.test(line));
+    next.splice(siteIndex + 1, 0, input.overrideLine.trim());
   }
   if (!replacedSite) {
     const codeIndex = next.findIndex((line) => CODE_LINE.test(line));
@@ -1351,6 +1372,7 @@ export function applyOutsideResultToMorningNote(
     input.codeTests !== "passed" ||
     input.siteCheck !== "passed" ||
     !input.discordConfigured ||
+    Boolean(input.overrideLine?.trim()) ||
     next.some((line) => otherMorningLineNeedsAttention(line));
   next.push(needsAttention ? "Needs you." : "Nothing needs you.");
   return { body: next.join("\n"), needsAttention };
@@ -1370,7 +1392,11 @@ export function outsideCheckStillMissingLine(cutoff: OutsideCheckCutoff): string
 export function planOutsideCheckFollowUp(input: {
   now: Date;
   cutoff?: OutsideCheckCutoff;
-  external: { codeTests: MorningCheckState; siteCheck: MorningCheckState } | null;
+  external: {
+    codeTests: MorningCheckState;
+    siteCheck: MorningCheckState;
+    detail?: string;
+  } | null;
   noteBody: string | null;
   discordConfigured: boolean;
 }):
@@ -1389,10 +1415,13 @@ export function planOutsideCheckFollowUp(input: {
   if (input.noteBody?.includes(marker)) {
     return { action: "none", reason: "already-sent" };
   }
+  const followDetail = parseExternalCheckDetail(input.external?.detail);
   const rewritten = applyOutsideResultToMorningNote(input.noteBody ?? "Morning note", {
     codeTests,
     siteCheck,
     discordConfigured: input.discordConfigured,
+    codeTestsDetail: followDetail.codeTestsDetail,
+    overrideLine: followDetail.overrideLine,
   });
   const withMarker = appendMorningIssue(rewritten, marker);
   return { action: "alert", body: withMarker.body, needsAttention: true };
@@ -1410,6 +1439,7 @@ function otherMorningLineNeedsAttention(line: string): boolean {
     line === "The tunnel was not connected." ||
     line === "The tunnel was not fully connected." ||
     line === CLOUDFLARE_MORE_THAN_USUAL_LINE ||
+    line.startsWith("Override check:") ||
     line.startsWith("Could not add ") ||
     line.includes("could not be listed") ||
     line.endsWith("has no sale source.") ||
@@ -1433,14 +1463,59 @@ export function appendMorningIssue(
   };
 }
 
-function codeLine(state: MorningCheckState): string {
+export function codeLine(
+  state: MorningCheckState,
+  detail?: string,
+): string {
+  const trimmed = detail?.trim().replace(/\.+$/, "") ?? "";
   if (state === "passed") {
     return "Code tests passed.";
   }
   if (state === "failed") {
-    return "Code tests failed.";
+    return trimmed ? `Code tests failed: ${trimmed}.` : "Code tests failed.";
   }
   return "Code tests were not reported.";
+}
+
+export function parseExternalCheckDetail(detail: string | undefined): {
+  codeTestsDetail: string;
+  overrideLine: string;
+} {
+  const raw = detail?.trim() ?? "";
+  if (!raw) {
+    return { codeTestsDetail: "", overrideLine: "" };
+  }
+  if (raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        code?: unknown;
+        overrides?: unknown;
+      };
+      return {
+        codeTestsDetail: typeof parsed.code === "string" ? parsed.code : "",
+        overrideLine:
+          typeof parsed.overrides === "string" ? parsed.overrides : "",
+      };
+    } catch {
+      return { codeTestsDetail: raw, overrideLine: "" };
+    }
+  }
+  return { codeTestsDetail: raw, overrideLine: "" };
+}
+
+export function formatExternalCheckDetail(input: {
+  codeTestsDetail?: string;
+  overrideLine?: string;
+}): string {
+  const code = input.codeTestsDetail?.trim() ?? "";
+  const overrides = input.overrideLine?.trim() ?? "";
+  if (!code && !overrides) {
+    return "";
+  }
+  return JSON.stringify({
+    ...(code ? { code } : {}),
+    ...(overrides ? { overrides } : {}),
+  }).slice(0, 500);
 }
 
 function siteLine(state: MorningCheckState): string {

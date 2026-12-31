@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-31, audit gate early warning)
+
+**This slice (branch `feat/audit-gate-early-warning`, not on yum4less.com):** Daily checks now run `npm run check:overrides`, which prints whether each `package.json` override is still needed, whether the pin is in an advisory, and whether a newer same-major release is in local npm metadata. A stale or vulnerable pin adds a morning-note **Needs you** line. The high audit gate classifies each finding as `production` (`npm audit --omit=dev`) or `dev-only`. Production highs still fail verify and block image publish. Dev-only highs fail pull-request verify and Daily checks. On a master push, `YUM4LESS_AUDIT_ALLOW_DEV_HIGH=1` lets image publish proceed when only dev-only highs remain. There is no advisory allowlist. The morning note's **Code tests failed** line includes the failing Daily checks step and, for audit failures, the package and advisory id. `next` stays `15.5.29`. Existing overrides were not changed. `npm test` **1792/1792**. `npm run test:integration:reset` **103/103**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-31, js-yaml high audit gate)
 
 **This slice (branch `fix/js-yaml-audit-high`, not on yum4less.com):** Daily checks on 2026-12-31 (runs `52938564959` and `53007581096`) failed `npm run audit:high` on `GHSA-2xrw-5p2q-h55j`. The existing override still pinned `js-yaml` `4.3.2`, which is inside the affected range `>=4.0.0 <4.3.3`. `@eslint/eslintrc` `3.3.7` still asks for `js-yaml` `^4.3.2`, so a parent bump would not clear the gate. The override is now `4.3.3`. `package.json` cannot hold a removal comment; drop this pin when `@eslint/eslintrc` (or whichever parent still pulls `js-yaml`) resolves `>=4.3.3` without it. `next` stays `15.5.29`. Vite stays `8.3.7`. Parse5 stays `8.1.1`. The high-audit script was not changed. `npm ls js-yaml` shows only `js-yaml@4.3.3 overridden` under `@eslint/eslintrc@3.3.5`. `js-yaml` is a dev dependency (`"dev": true` in the lockfile). `npm audit --omit=dev` reports 1 moderate on `semver` (`GHSA-rfgr-cjwv-66j6`) and no `js-yaml`. `npm run audit:high` exit 0. `npm test` **1783/1783**. `npm run test:integration:reset` **103/103**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
@@ -492,6 +496,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-31 — Audit gate early warning and override check
+
+**Theme:** The high audit gate blocked deploys twice in two weeks on dev-only tooling, including a stale `js-yaml` override.
+
+**Shipped:** `scripts/check-overrides.mjs` prints a table for every override. Daily checks runs it and the morning note says Needs you when a pin is stale or vulnerable. `scripts/audit-high-gate.mjs` labels each high/critical finding `production` or `dev-only`. Production findings fail verify and block publish. Dev-only findings fail pull-request verify and Daily checks. Master publish sets `YUM4LESS_AUDIT_ALLOW_DEV_HIGH=1`. No advisory allowlist. Daily checks posts the failing step, and for audit the package and advisory id, onto **Code tests failed**.
+
+**Limits:** Branch `feat/audit-gate-early-warning`. Not on yum4less.com. Existing overrides were not changed. `next` stays `15.5.29`. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1792/1792** (294 files). `npm run test:integration:reset` **103/103** (32 files). `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped.
 
 ### 2026-12-31 — js-yaml override 4.3.3 clears the high audit gate
 
@@ -4068,6 +4082,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-31 | **Dev-only high advisories fail pull requests and Daily checks, and do not block master image publish.** Production highs (`npm audit --omit=dev`) still fail verify and block publish. The gate prints `production` or `dev-only` for each finding. `YUM4LESS_AUDIT_ALLOW_DEV_HIGH=1` is the master-publish setting. No advisory allowlist. Daily checks also runs the override table and marks Needs you when a pin is stale or vulnerable. | **Active** (narrows the 2026-12-02 plain high-gate row) |
 | 2026-12-31 | **js-yaml is pinned at 4.3.3 so the high audit gate can pass.** `GHSA-2xrw-5p2q-h55j` affects `>=4.0.0 <4.3.3`. `@eslint/eslintrc` `3.3.7` still asks for `^4.3.2`, so the override stays until that parent resolves `>=4.3.3` without the pin. `next` stays `15.5.29`. Vite stays `8.3.7`. Parse5 stays `8.1.1`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the js-yaml `4.3.2` pin from 2026-09-09) |
 | 2026-12-30 | **Out-of-scope DELETE cleans that store's identity rows in the same transaction.** A single-store identity is deleted. A shared identity is kept and unlinked. If the deleted store was canonical, the identity is re-pointed to a remaining store. Prices are never moved. Price rows or any other remaining foreign key block that store. `--apply` writes nothing when any store is BLOCKED unless `--skip-blocked`. | **Active** |
 | 2026-12-29 | **ZIP+4 and a blank postal code still use the active-ZIP rule.** Compare the first 5 digits of `^\d{5}(-\d{4})?$`. A blank postal code falls back to the saved outline. A missing outline is Needs you, not a silent drop. If a job would drop more than 20% of stores priced in the last 2 days, keep them and name the job. | **Active** (narrows the 2026-12-26 active-ZIP row) |
@@ -4296,6 +4311,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (audit gate early warning) | 2026-12-31 | **1792/1792** pass (294 files). |
+| `npm run typecheck` (same slice) | 2026-12-31 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-31 | **Pass** (exit 0). |
+| `npm run test:integration:reset` (same slice) | 2026-12-31 | **103/103** pass (32 files) on a fresh `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-31 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-31 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-31 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (js-yaml 4.3.3 audit gate) | 2026-12-31 | **1783/1783** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-31 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-31 | **Pass** (exit 0). |

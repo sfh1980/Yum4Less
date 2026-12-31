@@ -400,6 +400,42 @@ describe("morning report", () => {
     expect(bad.body.endsWith("Needs you.")).toBe(true);
   });
 
+  it("puts the failing step and audit advisory on the code-tests line", () => {
+    const failed = composeMorningReport({
+      ...quiet,
+      codeTests: "failed",
+      codeTestsDetail: "Audit dependencies; js-yaml GHSA-2xrw-5p2q-h55j",
+    });
+    expect(failed.body).toContain(
+      "Code tests failed: Audit dependencies; js-yaml GHSA-2xrw-5p2q-h55j.",
+    );
+    expect(failed.needsAttention).toBe(true);
+
+    const rewritten = applyOutsideResultToMorningNote(
+      [
+        "Thursday morning",
+        "Code tests were not reported.",
+        "The outside site check was not reported.",
+        "Last night finished.",
+        "Prices are from the last day.",
+        "No new areas today.",
+        "Needs you.",
+      ].join("\n"),
+      {
+        codeTests: "failed",
+        siteCheck: "passed",
+        discordConfigured: true,
+        codeTestsDetail: "Audit dependencies; js-yaml GHSA-2xrw-5p2q-h55j",
+        overrideLine: "Override check: js-yaml 4.3.2 (vulnerable GHSA-2xrw-5p2q-h55j, newer patch 4.3.3).",
+      },
+    );
+    expect(rewritten.body).toContain(
+      "Code tests failed: Audit dependencies; js-yaml GHSA-2xrw-5p2q-h55j.",
+    );
+    expect(rewritten.body).toContain("Override check: js-yaml 4.3.2");
+    expect(rewritten.needsAttention).toBe(true);
+  });
+
   it("says when nearby ZIPs run out and when the check itself did not run", () => {
     const empty = composeMorningReport({
       ...quiet,

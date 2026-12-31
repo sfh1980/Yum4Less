@@ -80,6 +80,35 @@ describe("/api/owner/morning-report/external", () => {
     expect(saveMorningReport).not.toHaveBeenCalled();
   });
 
+  it("stores the failing step and override line", async () => {
+    process.env.YUM4LESS_FEEDBACK_ADMIN_KEY = "secret";
+    process.env.DATABASE_URL = "postgresql://localhost/yum4less_dev";
+    saveExternalCheck.mockResolvedValue(undefined);
+    const response = await POST(
+      new Request("http://localhost/api/owner/morning-report/external", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer secret",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          codeTests: "failed",
+          siteCheck: "passed",
+          detail: "Audit dependencies; js-yaml GHSA-2xrw-5p2q-h55j",
+          overrideLine:
+            "Override check: js-yaml 4.3.2 (vulnerable GHSA-2xrw-5p2q-h55j).",
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(saveExternalCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codeTests: "failed",
+        detail: expect.stringContaining("GHSA-2xrw-5p2q-h55j"),
+      }),
+    );
+  });
+
   it("rewrites today's note and sends it when the result arrives late", async () => {
     process.env.YUM4LESS_FEEDBACK_ADMIN_KEY = "secret";
     process.env.DATABASE_URL = "postgresql://localhost/yum4less_dev";

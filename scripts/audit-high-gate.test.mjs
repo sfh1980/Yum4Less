@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { judgeHighAudit } from "./audit-high-gate.mjs";
+import {
+  classifyHighAudit,
+  decideHighAuditExit,
+  formatHighAuditFinding,
+  judgeHighAudit,
+} from "./audit-high-gate.mjs";
 
 const bracesVia = {
   url: "https://github.com/advisories/GHSA-vfj7-8cjw-p6xm",
@@ -72,5 +77,57 @@ describe("judgeHighAudit", () => {
   it("passes when the report has no high or critical findings", () => {
     const result = judgeHighAudit({ vulnerabilities: {} });
     expect(result.blocking).toEqual([]);
+  });
+});
+
+describe("classifyHighAudit", () => {
+  const jsYaml = {
+    url: "https://github.com/advisories/GHSA-2xrw-5p2q-h55j",
+    severity: "high",
+  };
+
+  it("marks a finding that is absent from omit=dev as dev-only", () => {
+    const findings = classifyHighAudit({
+      allReport: {
+        vulnerabilities: {
+          "js-yaml": { severity: "high", via: [jsYaml] },
+        },
+      },
+      prodReport: { vulnerabilities: {} },
+    });
+    expect(findings).toEqual([
+      expect.objectContaining({
+        name: "js-yaml",
+        kind: "dev-only",
+        advisoryIds: ["GHSA-2xrw-5p2q-h55j"],
+      }),
+    ]);
+    expect(formatHighAuditFinding(findings[0])).toContain("dev-only");
+    expect(decideHighAuditExit(findings).fail).toBe(true);
+    expect(decideHighAuditExit(findings, { allowDevHigh: true }).fail).toBe(false);
+  });
+
+  it("marks a finding that remains in omit=dev as production", () => {
+    const findings = classifyHighAudit({
+      allReport: {
+        vulnerabilities: {
+          sharp: {
+            severity: "high",
+            via: [{ url: "https://github.com/advisories/GHSA-wq5f-xc86-pv6w", severity: "high" }],
+          },
+        },
+      },
+      prodReport: {
+        vulnerabilities: {
+          sharp: {
+            severity: "high",
+            via: [{ url: "https://github.com/advisories/GHSA-wq5f-xc86-pv6w", severity: "high" }],
+          },
+        },
+      },
+    });
+    expect(findings[0]?.kind).toBe("production");
+    expect(formatHighAuditFinding(findings[0])).toContain("production");
+    expect(decideHighAuditExit(findings, { allowDevHigh: true }).fail).toBe(true);
   });
 });
