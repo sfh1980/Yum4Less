@@ -7,6 +7,7 @@ import {
 } from "@/lib/store-catalog-sync";
 
 loadEnvLocal();
+process.env.YUM4LESS_DB_POOL = "ingest";
 
 async function main() {
   if (!process.env.DATABASE_URL) {

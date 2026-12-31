@@ -2,7 +2,7 @@ import { loadInScopeStoreIds } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import type { CatalogPriceObservation, CatalogRecipeRecord } from "@/lib/market-catalog-types";
 import {
-  RANKED_PRICE_CACHE_AGE_SQL_FILTER,
+  rankedPriceVisibilitySql,
   rankedPriceWindowSql,
 } from "@/lib/ranked-price-cache-policy";
 import type { NearbyStoreSummary } from "@/lib/recommendation-service";
@@ -94,10 +94,9 @@ export async function getSaleIngredientIdsForRanking(): Promise<Set<string>> {
     .replaceAll("observed_at", "po.observed_at")
     .replaceAll("valid_through", "po.valid_through")
     .replaceAll("valid_from", "po.valid_from");
-  const ageSql = RANKED_PRICE_CACHE_AGE_SQL_FILTER.replaceAll(
-    "last_verified_at",
-    "po.last_verified_at",
-  ).replaceAll("observed_at", "po.observed_at");
+  const visibilitySql = rankedPriceVisibilitySql()
+    .replaceAll("observed_at", "po.observed_at")
+    .replaceAll("valid_through", "po.valid_through");
   const result = await pool.query<{ ingredient_id: string }>(
     `
       select distinct po.ingredient_id
@@ -107,7 +106,7 @@ export async function getSaleIngredientIdsForRanking(): Promise<Set<string>> {
         and po.sale_label is not null
         and s.id = any($1::text[])
         and ${windowSql}
-        and ${ageSql}
+        and ${visibilitySql}
     `,
     [inScopeStoreIds],
   );

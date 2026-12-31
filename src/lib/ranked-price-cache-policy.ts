@@ -6,8 +6,12 @@ export const RANKED_PRICE_CACHE_TTL_HOURS = 24;
 export const RANKED_PRICE_CACHE_TTL_MINUTES =
   RANKED_PRICE_CACHE_TTL_HOURS * 60;
 
-/** SQL fragment: a row was seen inside the 24-hour cache window. */
-export const RANKED_PRICE_CACHE_AGE_SQL_FILTER = `coalesce(last_verified_at, observed_at) >= now() - interval '${RANKED_PRICE_CACHE_TTL_HOURS} hours'`;
+/**
+ * SQL fragment: the price itself was observed inside the 24-hour window.
+ * last_verified_at is an ops stamp for re-seeing the same flyer and does
+ * not make a shopper row fresh.
+ */
+export const RANKED_PRICE_CACHE_AGE_SQL_FILTER = `observed_at >= now() - interval '${RANKED_PRICE_CACHE_TTL_HOURS} hours'`;
 
 /**
  * How long a row with a printed end still in the future stays after a search
@@ -34,8 +38,9 @@ export function readKeepDatedSaleUnseenDays(
 /**
  * Shopper-visible age rule, shared by the opening purge, ranked reads, and
  * the morning note.
- * A printed end still in the future stays for N days since last seen.
- * A row with no printed end stays for 24 hours.
+ * A printed end still in the future stays for N days since observed_at.
+ * A row with no printed end stays for 24 hours from observed_at.
+ * last_verified_at is not part of this shopper rule.
  * An ended row matches neither branch.
  * The dated branch starts with `valid_through is not null`. Without that,
  * `valid_through >= now()` is null for an undated row, and a purge of
@@ -54,7 +59,7 @@ export function rankedPriceVisibilitySql(
     or (
       valid_through is not null
       and valid_through >= now()
-      and coalesce(last_verified_at, observed_at) >= now() - interval '${days} days'
+      and observed_at >= now() - interval '${days} days'
     )
   )`;
 }
@@ -132,10 +137,9 @@ export type ProviderDataReadMode = "cache-only" | "live-allowed";
 
 export function isWithinRankedPriceCache(
   observedAt: Date,
-  lastVerifiedAt?: Date | null,
+  _lastVerifiedAt?: Date | null,
 ): boolean {
-  const reference = lastVerifiedAt ?? observedAt;
-  const ageMs = Date.now() - reference.getTime();
+  const ageMs = Date.now() - observedAt.getTime();
   return ageMs <= RANKED_PRICE_CACHE_TTL_HOURS * 3_600_000;
 }
 

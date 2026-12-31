@@ -63,4 +63,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "056_unpark_walmart.sql",
   "057_same_ad_rotation.sql",
   "058_same_ad_rotation_started.sql",
+  "059_runtime_timeout_settings.sql",
 ] as const;

@@ -12,6 +12,7 @@
  */
 import { readBusinessTimeZone } from "@/lib/business-time-zone";
 import { loadEnvLocal } from "@/lib/load-env-local";
+process.env.YUM4LESS_DB_POOL = "ingest";
 import {
   currentAdWeek,
   isChangeoverNight,

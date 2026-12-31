@@ -6,6 +6,13 @@ const { getDbPool } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   getDbPool,
+  isStatementTimeoutError: (error: unknown) =>
+    Boolean(
+      error &&
+        typeof error === "object" &&
+        "code" in error &&
+        String((error as { code: unknown }).code) === "57014",
+    ),
 }));
 
 import {
@@ -227,7 +234,7 @@ describe("getMarketDataSnapshot", () => {
     );
     expect(queryMock).toHaveBeenCalledWith(
       expect.stringContaining(
-        "coalesce(last_verified_at, observed_at) >= now() - interval '24 hours'",
+        "observed_at >= now() - interval '24 hours'",
       ),
     );
   });

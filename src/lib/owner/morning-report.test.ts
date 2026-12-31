@@ -400,6 +400,19 @@ describe("morning report", () => {
     expect(bad.body.endsWith("Needs you.")).toBe(true);
   });
 
+  it("names a failed chain-price load and does not say prices are from the last day", () => {
+    const failed = composeMorningReport({
+      ...quiet,
+      pricesFresh: true,
+      chainPriceLoadFailedNames: ["Kroger", "Aldi"],
+    });
+    expect(failed.body).toContain("Kroger couldn't load.");
+    expect(failed.body).toContain("Aldi couldn't load.");
+    expect(failed.body).not.toContain("Prices are from the last day.");
+    expect(failed.needsAttention).toBe(true);
+    expect(failed.body.endsWith("Needs you.")).toBe(true);
+  });
+
   it("puts the failing step and audit advisory on the code-tests line", () => {
     const failed = composeMorningReport({
       ...quiet,

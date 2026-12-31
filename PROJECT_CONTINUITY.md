@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-31, audit highs DATA-06 OBS-05 REL-09 REL-07 DOC-05)
+
+**This slice (branch `feat/audit-highs-data-obs-rel-doc`, stacked on `feat/audit-gate-early-warning`, not on yum4less.com):** Shopper price age and the 24-hour window use `observed_at`. Re-seeing the same flyer still stamps `last_verified_at` for ops. A failed chain-price load prints `Name couldn't load.` and Needs you, and does not say prices are from the last day. Flipp fetches abort on `runtime_timeout_settings.flipp_request_timeout_ms`. Each chain has `chain_budget_ms`. The weekly-ad lock wait uses `ingest_lock_wait_ms` and exits so the next worker can retry. The shopper pool sets `statement_timeout` and `idle_in_transaction_session_timeout` from the same table (default 5s); ingest uses the longer ingest values. README live ledger is **000–013, 015–059**, and a test fails when a new `db/init` file is not in that range. Migration `059`. `next` stays `15.5.29`. Existing overrides were not changed. `npm test` **1798/1798**. `npm run test:integration:reset` **106/106**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-31, audit gate early warning)
 
 **This slice (branch `feat/audit-gate-early-warning`, not on yum4less.com):** Daily checks now run `npm run check:overrides`, which prints whether each `package.json` override is still needed, whether the pin is in an advisory, and whether a newer same-major release is in local npm metadata. A stale or vulnerable pin adds a morning-note **Needs you** line. The high audit gate classifies each finding as `production` (`npm audit --omit=dev`) or `dev-only`. Production highs still fail verify and block image publish. Dev-only highs fail pull-request verify and Daily checks. On a master push, `YUM4LESS_AUDIT_ALLOW_DEV_HIGH=1` lets image publish proceed when only dev-only highs remain. There is no advisory allowlist. The morning note's **Code tests failed** line includes the failing Daily checks step and, for audit failures, the package and advisory id. `next` stays `15.5.29`. Existing overrides were not changed. `npm test` **1792/1792**. `npm run test:integration:reset` **103/103**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. A pass is not more dinners.
@@ -496,6 +500,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-31 — Audit highs: price age, morning load, timeouts, README ledger
+
+**Theme:** The 2026-12-09 audit highs DATA-06, OBS-05, REL-09, REL-07, and DOC-05.
+
+**Shipped:** Shopper hours and the ranked window use `observed_at`, not `last_verified_at`. A repeated flyer still updates `last_verified_at` for ops. A failed morning chain-price load names each ranked chain with `couldn't load` and Needs you. Migration `059` stores shopper/ingest statement timeouts, Flipp request timeout, chain budget, and lock wait. Flipp fetches use `AbortSignal`. The ingest lock wait times out and exits 0. The shopper pool is separate from the ingest pool. README lists the live ledger through `059`, and a test fails when a new `db/init` file is outside that range.
+
+**Limits:** Branch `feat/audit-highs-data-obs-rel-doc`, stacked on PR A. Not on yum4less.com. `next` stays `15.5.29`. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm test` **1798/1798** (298 files). `npm run test:integration:reset` **106/106** (33 files). `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run audit:high` exit 0. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped.
 
 ### 2026-12-31 — Audit gate early warning and override check
 
@@ -4082,6 +4096,8 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-31 | **Shopper price age uses `observed_at`.** Re-seeing the same flyer may stamp `last_verified_at` for ops. That stamp does not make a shopper row look newly checked. Dated sales still follow the printed end and the keep-dated window from `observed_at`. | **Active** |
+| 2026-12-31 | **Runtime timeouts live in `runtime_timeout_settings` (`059`).** Shopper statement and idle-in-transaction default to 5s. Ingest uses longer values. Flipp request timeout, per-chain budget, and ingest lock wait are on the same row. Env overlays are debug only. | **Active** |
 | 2026-12-31 | **Dev-only high advisories fail pull requests and Daily checks, and do not block master image publish.** Production highs (`npm audit --omit=dev`) still fail verify and block publish. The gate prints `production` or `dev-only` for each finding. `YUM4LESS_AUDIT_ALLOW_DEV_HIGH=1` is the master-publish setting. No advisory allowlist. Daily checks also runs the override table and marks Needs you when a pin is stale or vulnerable. | **Active** (narrows the 2026-12-02 plain high-gate row) |
 | 2026-12-31 | **js-yaml is pinned at 4.3.3 so the high audit gate can pass.** `GHSA-2xrw-5p2q-h55j` affects `>=4.0.0 <4.3.3`. `@eslint/eslintrc` `3.3.7` still asks for `^4.3.2`, so the override stays until that parent resolves `>=4.3.3` without the pin. `next` stays `15.5.29`. Vite stays `8.3.7`. Parse5 stays `8.1.1`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the js-yaml `4.3.2` pin from 2026-09-09) |
 | 2026-12-30 | **Out-of-scope DELETE cleans that store's identity rows in the same transaction.** A single-store identity is deleted. A shared identity is kept and unlinked. If the deleted store was canonical, the identity is re-pointed to a remaining store. Prices are never moved. Price rows or any other remaining foreign key block that store. `--apply` writes nothing when any store is BLOCKED unless `--skip-blocked`. | **Active** |
@@ -4311,6 +4327,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (audit highs DATA-06 OBS-05 REL) | 2026-12-31 | **1798/1798** pass (298 files). |
+| `npm run typecheck` (same slice) | 2026-12-31 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-31 | **Pass** (exit 0). |
+| `npm run test:integration:reset` (same slice) | 2026-12-31 | **106/106** pass (33 files) on a fresh `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-31 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-31 | **Exit 0.** Prints `high audit: no high or critical advisories.` |
+| `npm run test:e2e:ci` (same slice) | 2026-12-31 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (audit gate early warning) | 2026-12-31 | **1792/1792** pass (294 files). |
 | `npm run typecheck` (same slice) | 2026-12-31 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-31 | **Pass** (exit 0). |

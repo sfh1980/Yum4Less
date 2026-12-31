@@ -189,4 +189,43 @@ describe("keep dated sales", () => {
     );
     expect(ranked).toEqual([]);
   });
+
+  it("keeps shopper price age on the first observation after the same flyer is seen again", async () => {
+    const now = Date.now();
+    const firstObserved = new Date(now - 50 * 3_600_000);
+    await insertPriceObservation({
+      storeId: STORE_ID,
+      ingredientId: "broccoli",
+      price: 1.49,
+      saleLabel: "Same flyer",
+      observedAt: firstObserved,
+      lastVerifiedAt: firstObserved,
+      sourceName: SOURCE,
+      sourceRecordId: "keep-dated-repeat-flyer",
+      confidenceScore: 0.9,
+      notes: "first observation two nights ago",
+      validThrough: new Date(now + 2 * 24 * 3_600_000),
+    });
+    await getDbPool().query(
+      `
+        update price_observations
+        set last_verified_at = now()
+        where source_record_id = 'keep-dated-repeat-flyer'
+      `,
+    );
+    await getDbPool().query(
+      `
+        update price_observations
+        set last_verified_at = now()
+        where source_record_id = 'keep-dated-repeat-flyer'
+      `,
+    );
+
+    const ranked = (await loadRankedPriceObservations()).filter(
+      (row) => row.storeId === STORE_ID && row.ingredientId === "broccoli",
+    );
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0]?.freshnessHoursAgo).toBeGreaterThanOrEqual(49);
+    expect(ranked[0]?.freshnessHoursAgo).toBeLessThan(52);
+  });
 });

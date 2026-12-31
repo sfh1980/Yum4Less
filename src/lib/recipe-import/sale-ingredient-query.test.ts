@@ -43,7 +43,7 @@ describe("sale ingredient query freshness gating", () => {
       }
       expect(sql).toContain("po.valid_from is null or po.valid_from <= now()");
       expect(sql).toContain(
-        "coalesce(po.last_verified_at, po.observed_at) >= now() - interval '24 hours'",
+        "po.observed_at >= now() - interval '24 hours'",
       );
 
       if (sql.includes("join ingredients")) {

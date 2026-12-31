@@ -26,13 +26,13 @@ function rankedPriceObservationsSql(windowSql: string): string {
     last_verified_at,
     valid_through,
     ${RANKED_PRICE_SOURCE_TIER_SQL} as source_tier,
-    greatest(0, floor(extract(epoch from (now() - coalesce(last_verified_at, observed_at))) / 3600))::int as freshness_hours_ago,
+    greatest(0, floor(extract(epoch from (now() - observed_at)) / 3600))::int as freshness_hours_ago,
     greatest(0, round(extract(epoch from (now() - observed_at)) / 86400))::int as freshness_days_ago
   from price_observations
   where (${RANKED_PRICE_SOURCE_SQL_FILTER})
     and ${windowSql}
     and ${rankedPriceVisibilitySql()}
-  order by store_id, ingredient_id, source_tier asc, coalesce(last_verified_at, observed_at) desc, confidence_score desc nulls last, observed_at desc
+  order by store_id, ingredient_id, source_tier asc, observed_at desc, confidence_score desc nulls last
 `;
 }
 

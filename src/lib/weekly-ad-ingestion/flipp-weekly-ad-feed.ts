@@ -1,6 +1,7 @@
 import { normalizeStorePostalCode } from "@/lib/active-zip-scope";
 import type { WeeklyAdRawOffer } from "@/lib/weekly-ad-ingestion/weekly-ad-ingestion-types";
 import { fetchWithRetries } from "@/lib/weekly-ad-ingestion/weekly-ad-fetch-helpers";
+import { loadRuntimeTimeoutSettings } from "@/lib/runtime-timeout-settings";
 
 export const FLIPP_WEEKLY_AD_SEARCH_URL =
   "https://backflipp.wishabi.com/flipp/items/search";
@@ -495,12 +496,14 @@ async function readFlippJson<TPayload>(
   options: { returnEmptyOnFailure?: boolean } = {},
 ): Promise<FlippJsonRead<TPayload>> {
   try {
+    const timeoutMs = (await loadRuntimeTimeoutSettings()).flippRequestTimeoutMs;
     const response = await fetchWithRetries(() =>
       fetchImpl(url, {
         headers: {
           Accept: "application/json",
         },
         cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
       }),
     );
 

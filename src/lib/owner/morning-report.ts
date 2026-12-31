@@ -1029,6 +1029,11 @@ export type MorningReportInput = {
   /** Per-chain price facts. When set, they replace the single freshness sentence. */
   chainPrices?: readonly MorningChainPriceFact[];
   /**
+   * Chain display names whose price load failed. A failed or partial load
+   * must not fall back to "Prices are from the last day."
+   */
+  chainPriceLoadFailedNames?: readonly string[];
+  /**
    * Exception names from the previous morning note.
    * Null means that note does not exist.
    */
@@ -1100,6 +1105,9 @@ export function composeMorningReport(input: MorningReportInput): {
     threshold: input.recipeImportNeedsYouAfter ?? RECIPE_IMPORT_NEEDS_YOU_MORNINGS_DEFAULT,
   });
   lines.push(...recipeImport.lines);
+  const loadFailedNames = (input.chainPriceLoadFailedNames ?? [])
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
   const describedPrices = input.chainPrices
     ? describeMorningChainPrices({
         chains: input.chainPrices,
@@ -1117,12 +1125,19 @@ export function composeMorningReport(input: MorningReportInput): {
       })
     : null;
   const priceGapNeedsYou =
-    describedPrices && describedPrices.lines.length > 0
-      ? describedPrices.needsAttention
-      : !input.pricesFresh;
+    loadFailedNames.length > 0
+      ? true
+      : describedPrices && describedPrices.lines.length > 0
+        ? describedPrices.needsAttention
+        : !input.pricesFresh;
+  if (loadFailedNames.length > 0) {
+    for (const name of loadFailedNames) {
+      lines.push(`${name} couldn't load.`);
+    }
+  }
   if (describedPrices && describedPrices.lines.length > 0) {
     lines.push(...describedPrices.lines);
-  } else {
+  } else if (loadFailedNames.length === 0) {
     lines.push(
       input.pricesFresh
         ? "Prices are from the last day."

@@ -4,6 +4,7 @@ import { loadSnapRetailerCsvFromFileWithReport } from "@/lib/snap-retailer-inges
 import { upsertSnapRetailerLocations } from "@/lib/snap-retailer-locations";
 
 loadEnvLocal();
+process.env.YUM4LESS_DB_POOL = "ingest";
 
 async function main() {
   if (!process.env.DATABASE_URL) {

@@ -1,6 +1,9 @@
 import { Client } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
-import { WEEKLY_AD_INGEST_LOCK_KEY } from "@/lib/weekly-ad-ingestion/weekly-ad-ingest-lock";
+import {
+  acquireWeeklyAdIngestLock,
+  WEEKLY_AD_INGEST_LOCK_KEY,
+} from "@/lib/weekly-ad-ingestion/weekly-ad-ingest-lock";
 
 const held: Client[] = [];
 
@@ -44,5 +47,28 @@ describe("weekly-ad ingest lock", () => {
       [WEEKLY_AD_INGEST_LOCK_KEY],
     );
     expect(free.rows[0]?.locked).toBe(true);
+  });
+
+  it("stops waiting for the lock after the timeout", async () => {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL is not configured.");
+    }
+    const holder = await acquireWeeklyAdIngestLock({
+      connectionString,
+      wait: false,
+    });
+    expect(holder.acquired).toBe(true);
+    const started = Date.now();
+    const blocked = await acquireWeeklyAdIngestLock({
+      connectionString,
+      wait: true,
+      waitTimeoutMs: 1000,
+    });
+    expect(blocked).toEqual({ acquired: false, reason: "timeout" });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    if (holder.acquired) {
+      await holder.release();
+    }
   });
 });
