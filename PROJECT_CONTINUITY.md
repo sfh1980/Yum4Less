@@ -4,6 +4,10 @@
 
 ---
 
+## Resume (as of 2026-12-31, js-yaml high audit gate)
+
+**This slice (branch `fix/js-yaml-audit-high`, not on yum4less.com):** Daily checks on 2026-12-31 (runs `52938564959` and `53007581096`) failed `npm run audit:high` on `GHSA-2xrw-5p2q-h55j`. The existing override still pinned `js-yaml` `4.3.2`, which is inside the affected range `>=4.0.0 <4.3.3`. `@eslint/eslintrc` `3.3.7` still asks for `js-yaml` `^4.3.2`, so a parent bump would not clear the gate. The override is now `4.3.3`. `package.json` cannot hold a removal comment; drop this pin when `@eslint/eslintrc` (or whichever parent still pulls `js-yaml`) resolves `>=4.3.3` without it. `next` stays `15.5.29`. Vite stays `8.3.7`. Parse5 stays `8.1.1`. The high-audit script was not changed. `npm ls js-yaml` shows only `js-yaml@4.3.3 overridden` under `@eslint/eslintrc@3.3.5`. `js-yaml` is a dev dependency (`"dev": true` in the lockfile). `npm audit --omit=dev` reports 1 moderate on `semver` (`GHSA-rfgr-cjwv-66j6`) and no `js-yaml`. `npm run audit:high` exit 0. `npm test` **1783/1783**. `npm run test:integration:reset` **103/103**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. No live retailer request. A pass is not more dinners.
+
 ## Resume (as of 2026-12-30, out-of-scope cleanup identity delete)
 
 **This slice (branch `fix/out-of-scope-cleanup-identities`, not on yum4less.com):** Live NAS `--apply` on `33cfd16` printed 70 decisions, then refused `osm-node-10050951077` because `store_identities` still pointed at it. DELETE now removes that store's `store_identity_aliases` rows and a single-store identity in the same transaction. A shared identity is kept and unlinked; if the deleted store was canonical, the identity is re-pointed to a remaining store. Price rows are never moved; a DELETE store with prices is BLOCKED. Any other remaining foreign key to `stores` is BLOCKED with the table name. The dry run prints `will also remove N identity rows / M alias rows` or `BLOCKED: <table>`, plus `HIDE / DELETE / BLOCKED`. If any store is BLOCKED, `--apply` writes nothing unless `--skip-blocked`. When the mass-drop guard keeps recently priced stores, the dry run says `mass-drop guard kept N stores; not planned` and `--apply` writes nothing for them. Cleanup integration tests set `active_zip_scope_settings.max_priced_drop_share` themselves and restore `0.20`. The guard default and logic were not changed. `owner_price_approved` was not changed. `npm test` **1783/1783**. `npm run test:integration:reset` **103/103**. Typecheck and lint passed. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB). `npm run test:e2e:ci` **39 passed**, 2 skipped. `npm run audit:high` exit 0. No live retailer request. Cleanup `--apply` was not run on the NAS from this session. A pass is not more dinners.
@@ -488,6 +492,16 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 ---
 
 ## Changelog (newest first)
+
+### 2026-12-31 — js-yaml override 4.3.3 clears the high audit gate
+
+**Theme:** Daily checks on 2026-12-31 failed `npm run audit:high` because the existing `js-yaml` override still pinned `4.3.2`, which `GHSA-2xrw-5p2q-h55j` lists as affected (`>=4.0.0 <4.3.3`).
+
+**Shipped:** `overrides.js-yaml` **4.3.2 → 4.3.3**. `@eslint/eslintrc` stayed `3.3.5` because `3.3.7` still depends on `js-yaml` `^4.3.2`. `next` stayed `15.5.29`. Vite stayed `8.3.7`. Parse5 stayed `8.1.1`. The high-audit script was not changed. Remove the `js-yaml` override when the parent that pulls it resolves `>=4.3.3` without the pin.
+
+**Limits:** Branch `fix/js-yaml-audit-high`. Not on yum4less.com. `js-yaml` is not in production dependencies. `npm audit --omit=dev` still has moderate `semver` `GHSA-rfgr-cjwv-66j6`. No live retailer request. A pass is not more dinners.
+
+**Evidence:** This session. `npm run audit:high` exit 0. `npm ls js-yaml` shows only `4.3.3`. `npm test` **1783/1783** (292 files). `npm run test:integration:reset` **103/103** (32 files) on a fresh `yum4less_test`. `npm run typecheck` exit 0. `npm run lint` exit 0. `npm run check:identity-ssot` OK. `npm run check:compose-db-bind` OK. `npm run build` kept `/` as `ƒ` (54.9 kB / 188 kB) on Next.js 15.5.29. `npm run test:e2e:ci` **39 passed**, 2 skipped.
 
 ### 2026-12-30 — Out-of-scope cleanup deletes identity rows before the store
 
@@ -4054,6 +4068,7 @@ Saved tab **cross-device** persistence stays paused (device-local Saved shipped)
 
 | Date | Decision | Status |
 |------|----------|--------|
+| 2026-12-31 | **js-yaml is pinned at 4.3.3 so the high audit gate can pass.** `GHSA-2xrw-5p2q-h55j` affects `>=4.0.0 <4.3.3`. `@eslint/eslintrc` `3.3.7` still asks for `^4.3.2`, so the override stays until that parent resolves `>=4.3.3` without the pin. `next` stays `15.5.29`. Vite stays `8.3.7`. Parse5 stays `8.1.1`. The high audit gate still fails any high or critical advisory. Do not `npm audit fix --force`. | **Active** (supersedes the js-yaml `4.3.2` pin from 2026-09-09) |
 | 2026-12-30 | **Out-of-scope DELETE cleans that store's identity rows in the same transaction.** A single-store identity is deleted. A shared identity is kept and unlinked. If the deleted store was canonical, the identity is re-pointed to a remaining store. Prices are never moved. Price rows or any other remaining foreign key block that store. `--apply` writes nothing when any store is BLOCKED unless `--skip-blocked`. | **Active** |
 | 2026-12-29 | **ZIP+4 and a blank postal code still use the active-ZIP rule.** Compare the first 5 digits of `^\d{5}(-\d{4})?$`. A blank postal code falls back to the saved outline. A missing outline is Needs you, not a silent drop. If a job would drop more than 20% of stores priced in the last 2 days, keep them and name the job. | **Active** (narrows the 2026-12-26 active-ZIP row) |
 | 2026-12-26 | **Same-ad rotation covers every in-scope store.** The sample is ordered by wait time, not store id. A skipped or partial page is not a completed check. The per-run cap, retry count, and retry budget live in `same_ad_settings` (`057`). N is `ceil(in-scope stores / cap)`. A partial page stays unconfirmed, is retried within the budget, and goes first next run. The morning note prints the rotation count and marks Needs you when a store waits more than N changeovers. | **Active** |
@@ -4281,6 +4296,13 @@ Bootstrap seed data is thin by design (roughly one pin per chain near a market),
 
 | Gate | Last verified | Result |
 |------|---------------|--------|
+| `npm test` (js-yaml 4.3.3 audit gate) | 2026-12-31 | **1783/1783** pass (292 files). |
+| `npm run typecheck` (same slice) | 2026-12-31 | **Pass** (`tsc --noEmit`, exit 0). |
+| `npm run lint` (same slice) | 2026-12-31 | **Pass** (exit 0). |
+| `npm run test:integration:reset` (same slice) | 2026-12-31 | **103/103** pass (32 files) on a fresh `yum4less_test`. |
+| `npm run build` (same slice) | 2026-12-31 | **Pass** (Next.js 15.5.29). `/` is `ƒ` (54.9 kB / 188 kB). |
+| `npm run audit:high` (same slice) | 2026-12-31 | **Exit 0.** Prints `high audit: no high or critical advisories.` `npm ls js-yaml` shows only `4.3.3`. |
+| `npm run test:e2e:ci` (same slice) | 2026-12-31 | **39 passed**, 2 skipped, exit 0. Installed Chromium via `PLAYWRIGHT_BROWSERS_PATH`. |
 | `npm test` (out-of-scope cleanup identity delete) | 2026-12-30 | **1783/1783** pass (292 files). |
 | `npm run typecheck` (same slice) | 2026-12-30 | **Pass** (`tsc --noEmit`, exit 0). |
 | `npm run lint` (same slice) | 2026-12-30 | **Pass** (exit 0). |
