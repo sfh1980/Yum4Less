@@ -95,6 +95,7 @@ export async function getSaleIngredientIdsForRanking(): Promise<Set<string>> {
     .replaceAll("valid_through", "po.valid_through")
     .replaceAll("valid_from", "po.valid_from");
   const visibilitySql = rankedPriceVisibilitySql()
+    .replaceAll("last_verified_at", "po.last_verified_at")
     .replaceAll("observed_at", "po.observed_at")
     .replaceAll("valid_through", "po.valid_through");
   const result = await pool.query<{ ingredient_id: string }>(

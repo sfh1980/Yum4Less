@@ -1,4 +1,5 @@
 import { isStatementTimeoutError } from "@/lib/db";
+import { loadRuntimeTimeoutSettings } from "@/lib/runtime-timeout-settings";
 import { logServerError } from "@/lib/server-log";
 import type {
   CatalogIngredient,
@@ -58,6 +59,7 @@ export async function getMarketPricingContext(): Promise<{
   source: MarketDataSource;
 } & MarketPricingContext> {
   try {
+    await loadRuntimeTimeoutSettings();
     const [stores, priceObservations] = await Promise.all([
       loadCatalogStores(),
       loadRankedPriceObservations(),
@@ -84,6 +86,7 @@ export async function getRecipeCatalog(): Promise<{
   source: MarketDataSource;
 } & RecipeCatalog> {
   try {
+    await loadRuntimeTimeoutSettings();
     const recipes = await loadRecipeCatalog();
 
     return {
@@ -107,6 +110,7 @@ export async function getMarketDataSnapshot(): Promise<{
   source: MarketDataSource;
 }> {
   try {
+    await loadRuntimeTimeoutSettings();
     const [stores, priceObservations, recipes, ingredients] = await Promise.all([
       loadCatalogStores(),
       loadRankedPriceObservations(),

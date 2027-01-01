@@ -67,6 +67,14 @@ const quiet = {
 };
 
 describe("morning report", () => {
+  it("adds an info line when some chains re-saw the same flyer", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      unchangedAdLine: "2 chains' ads unchanged since 2026-12-28",
+    });
+    expect(note.body).toContain("2 chains' ads unchanged since 2026-12-28");
+  });
+
   it("says a new chain is not priced yet and does not count it as a failed chain", () => {
     expect(
       newChainGraduationSentence({

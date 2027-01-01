@@ -162,6 +162,7 @@ describe("ranked-price-cache-policy", () => {
     const sql = rankedPriceVisibilitySql({ NODE_ENV: "test" });
     expect(sql).toContain("valid_through is null");
     expect(sql).toContain("valid_through is not null");
+    expect(sql).toContain("coalesce(last_verified_at, observed_at)");
     expect(sql).toContain("interval '24 hours'");
     expect(sql).toContain("valid_through >= now()");
     expect(sql).toContain("interval '3 days'");

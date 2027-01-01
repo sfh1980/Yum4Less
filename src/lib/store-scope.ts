@@ -277,6 +277,8 @@ export function filterSaleIngredientChoicesByStoreIds(
           (offer) => offer.freshnessHoursAgo ?? offer.freshnessDaysAgo * 24,
         ),
       ),
+      validThrough: primaryOffer.validThrough,
+      lastVerifiedHoursAgo: primaryOffer.lastVerifiedHoursAgo,
       offers: sortedOffers,
     });
   }

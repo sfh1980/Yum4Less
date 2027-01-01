@@ -2,8 +2,28 @@ import { Pool, type PoolConfig } from "pg";
 
 let shopperPool: Pool | undefined;
 let ingestPool: Pool | undefined;
-let shopperStatementTimeoutMs = 5_000;
+let shopperStatementTimeoutMs = 12_000;
 let shopperIdleTimeoutMs = 5_000;
+
+const SHOPPER_SLOW_QUERY_MS = 2_000;
+
+function wrapShopperSlowQueryLog(pool: Pool): Pool {
+  const original = pool.query.bind(pool);
+  pool.query = ((...args: unknown[]) => {
+    const started = Date.now();
+    const result: unknown = original(...(args as Parameters<Pool["query"]>));
+    if (result instanceof Promise) {
+      return result.finally(() => {
+        const elapsed = Date.now() - started;
+        if (elapsed > SHOPPER_SLOW_QUERY_MS) {
+          console.warn(`[shopper-db] slow query ${elapsed}ms`);
+        }
+      });
+    }
+    return result;
+  }) as Pool["query"];
+  return pool;
+}
 let ingestStatementTimeoutMs = 60_000;
 let ingestIdleTimeoutMs = 60_000;
 
@@ -88,7 +108,7 @@ export function getDbPool() {
     ingestPool ??= new Pool(poolConfig("ingest"));
     return ingestPool;
   }
-  shopperPool ??= new Pool(poolConfig("shopper"));
+  shopperPool ??= wrapShopperSlowQueryLog(new Pool(poolConfig("shopper")));
   return shopperPool;
 }
 

@@ -6,6 +6,8 @@ import {
   purgeStaleRankedPriceObservations,
 } from "@/lib/price-observation-writes";
 import { KEEP_DATED_SALE_UNSEEN_DAYS_ENV } from "@/lib/ranked-price-cache-policy";
+import { formatIngredientPriceAge } from "@/lib/sale-ingredient-offers";
+import { queryRankedPriceFreshness } from "@/lib/ingest/ingest-freshness-heartbeat";
 
 const STORE_ID = "keep-dated-sale-store";
 const SOURCE = "keep-dated-weekly-ad-scrape";
@@ -227,5 +229,125 @@ describe("keep dated sales", () => {
     expect(ranked).toHaveLength(1);
     expect(ranked[0]?.freshnessHoursAgo).toBeGreaterThanOrEqual(49);
     expect(ranked[0]?.freshnessHoursAgo).toBeLessThan(52);
+  });
+
+  it("keeps a dated sale re-seen for five nights while the printed end is still ahead", async () => {
+    const now = Date.now();
+    const printedEnd = new Date(now + 2 * 24 * 3_600_000);
+    await insertPriceObservation({
+      storeId: STORE_ID,
+      ingredientId: "broccoli",
+      price: 1.19,
+      saleLabel: "Five nights",
+      observedAt: new Date(now - 5 * 24 * 3_600_000),
+      lastVerifiedAt: new Date(now - 5 * 24 * 3_600_000),
+      sourceName: SOURCE,
+      sourceRecordId: "keep-dated-five-nights",
+      confidenceScore: 0.9,
+      notes: "first seen five nights ago",
+      validThrough: printedEnd,
+    });
+    for (let night = 0; night < 5; night += 1) {
+      await getDbPool().query(
+        `
+          update price_observations
+          set last_verified_at = now()
+          where source_record_id = 'keep-dated-five-nights'
+        `,
+      );
+    }
+    await purgeStaleRankedPriceObservations({ sourceName: SOURCE });
+
+    const left = await getDbPool().query<{ source_record_id: string }>(
+      `
+        select source_record_id
+        from price_observations
+        where source_record_id = 'keep-dated-five-nights'
+      `,
+    );
+    expect(left.rows).toHaveLength(1);
+
+    const ranked = (await loadRankedPriceObservations()).filter(
+      (row) => row.storeId === STORE_ID && row.ingredientId === "broccoli",
+    );
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0]?.freshnessHoursAgo).toBeGreaterThanOrEqual(119);
+    const label = formatIngredientPriceAge({
+      freshnessHoursAgo: ranked[0]?.freshnessHoursAgo,
+      validThrough: ranked[0]?.validThrough,
+      lastVerifiedHoursAgo: ranked[0]?.lastVerifiedHoursAgo,
+    });
+    expect(label).toMatch(/From this week's ad \(through /);
+    expect(label).toMatch(/Still in this week's ad/);
+    expect(label).not.toMatch(/less than 1 hour/i);
+  });
+
+  it("keeps an undated row re-seen nightly and purges one unseen for more than 24 hours", async () => {
+    const now = Date.now();
+    await insertPriceObservation({
+      storeId: STORE_ID,
+      ingredientId: "black-beans",
+      price: 0.79,
+      saleLabel: "Re-seen undated",
+      observedAt: new Date(now - 3 * 24 * 3_600_000),
+      lastVerifiedAt: new Date(now),
+      sourceName: SOURCE,
+      sourceRecordId: "keep-dated-undated-reseen",
+      confidenceScore: 0.9,
+      notes: "undated, re-seen tonight",
+    });
+    await insertPriceObservation({
+      storeId: STORE_ID,
+      ingredientId: "lemon",
+      price: 0.4,
+      saleLabel: "Stale undated",
+      observedAt: new Date(now - 3 * 24 * 3_600_000),
+      lastVerifiedAt: new Date(now - 25 * 3_600_000),
+      sourceName: SOURCE,
+      sourceRecordId: "keep-dated-undated-stale",
+      confidenceScore: 0.9,
+      notes: "undated, not re-seen for more than 24 hours",
+    });
+
+    await purgeStaleRankedPriceObservations({ sourceName: SOURCE });
+
+    const left = await getDbPool().query<{ source_record_id: string }>(
+      `
+        select source_record_id
+        from price_observations
+        where store_id = $1
+          and source_record_id like 'keep-dated-undated-%'
+        order by source_record_id
+      `,
+      [STORE_ID],
+    );
+    expect(left.rows.map((row) => row.source_record_id)).toEqual([
+      "keep-dated-undated-reseen",
+    ]);
+  });
+
+  it("counts a re-seen chain as fresh in the morning 24-hour totals", async () => {
+    const now = Date.now();
+    const morningStore = await getDbPool().query<{ id: string }>(
+      `select id from stores where id = 'kroger-mechanicsville' limit 1`,
+    );
+    const storeId = morningStore.rows[0]?.id ?? STORE_ID;
+    await insertPriceObservation({
+      storeId,
+      ingredientId: "broccoli",
+      price: 1.09,
+      saleLabel: "Morning re-seen",
+      observedAt: new Date(now - 50 * 3_600_000),
+      lastVerifiedAt: new Date(now),
+      sourceName: SOURCE,
+      sourceRecordId: "keep-dated-morning-reseen",
+      confidenceScore: 0.9,
+      notes: "first seen two nights ago, re-seen this morning",
+      validThrough: new Date(now + 2 * 24 * 3_600_000),
+    });
+
+    const freshness = await queryRankedPriceFreshness(getDbPool());
+    const row = freshness.bySource.find((entry) => entry.sourceName === SOURCE);
+    expect(row?.freshCount ?? 0).toBeGreaterThanOrEqual(1);
   });
 });

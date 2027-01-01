@@ -5,6 +5,12 @@ import {
 } from "@/lib/runtime-timeout-settings";
 
 describe("runtime timeout settings", () => {
+  it("defaults the shopper statement timeout to at least 10 seconds", () => {
+    expect(RUNTIME_TIMEOUT_DEFAULTS.shopperStatementTimeoutMs).toBeGreaterThanOrEqual(
+      10_000,
+    );
+  });
+
   it("uses env overlays when they are in range", () => {
     expect(
       overlayRuntimeTimeoutEnv(RUNTIME_TIMEOUT_DEFAULTS, {

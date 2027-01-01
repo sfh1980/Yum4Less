@@ -13,6 +13,8 @@ export type SaleIngredientOfferDetail = {
   priceSource?: string;
   freshnessDaysAgo: number;
   freshnessHoursAgo?: number;
+  validThrough?: string;
+  lastVerifiedHoursAgo?: number;
   trustLabel: "directional" | "estimated";
 };
 
@@ -24,22 +26,65 @@ export type SaleIngredientChoice = {
   saleLabel?: string;
   trustLabel: "directional" | "estimated";
   freshnessHoursAgo?: number;
+  validThrough?: string;
+  lastVerifiedHoursAgo?: number;
   offers: SaleIngredientOfferDetail[];
 };
+
+function formatPrintedAdEnd(validThrough: string): string | undefined {
+  const end = new Date(validThrough);
+  if (Number.isNaN(end.getTime()) || end.getTime() < Date.now()) {
+    return undefined;
+  }
+  return end.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function firstSeenHours(input: {
+  freshnessHoursAgo?: number;
+  freshnessDaysAgo?: number;
+}): number | undefined {
+  return (
+    input.freshnessHoursAgo ??
+    (input.freshnessDaysAgo !== undefined
+      ? input.freshnessDaysAgo * 24
+      : undefined)
+  );
+}
 
 /** Shopper-facing data-age line for ingredient rows (emphasis E). */
 export function formatIngredientPriceAge(input: {
   freshnessHoursAgo?: number;
   freshnessDaysAgo?: number;
+  validThrough?: string;
+  lastVerifiedHoursAgo?: number;
 }): string | undefined {
-  const freshnessHours =
-    input.freshnessHoursAgo ??
-    (input.freshnessDaysAgo !== undefined
-      ? input.freshnessDaysAgo * 24
-      : undefined);
+  const printedEnd = input.validThrough
+    ? formatPrintedAdEnd(input.validThrough)
+    : undefined;
+  const freshnessHours = firstSeenHours(input);
+  const stillInAd =
+    input.lastVerifiedHoursAgo !== undefined &&
+    input.lastVerifiedHoursAgo <= 24 &&
+    freshnessHours !== undefined &&
+    freshnessHours >= 24;
+
+  if (printedEnd) {
+    return stillInAd
+      ? `From this week's ad (through ${printedEnd}). Still in this week's ad`
+      : `From this week's ad (through ${printedEnd})`;
+  }
 
   if (freshnessHours === undefined) {
     return undefined;
+  }
+
+  if (freshnessHours >= 24) {
+    const days = Math.max(1, Math.round(freshnessHours / 24));
+    const firstSeen =
+      days === 1
+        ? "Price first seen 1 day ago"
+        : `Price first seen ${days} days ago`;
+    return stillInAd ? `${firstSeen}. Still in this week's ad` : firstSeen;
   }
 
   if (freshnessHours < 1) {
@@ -55,20 +100,35 @@ export function formatIngredientPriceAge(input: {
 
 /** Card-level data-age line averaged across a meal shopping plan (emphasis E). */
 export function formatMealPriceAgeFromShoppingPlan(
-  items: { freshnessHoursAgo?: number; freshnessDaysAgo?: number }[],
+  items: {
+    freshnessHoursAgo?: number;
+    freshnessDaysAgo?: number;
+    validThrough?: string;
+    lastVerifiedHoursAgo?: number;
+  }[],
 ): string | undefined {
   if (items.length === 0) {
     return undefined;
   }
 
-  const averageHours =
-    items.reduce(
-      (sum, item) =>
-        sum + (item.freshnessHoursAgo ?? (item.freshnessDaysAgo ?? 0) * 24),
-      0,
-    ) / items.length;
-
-  return formatIngredientPriceAge({ freshnessHoursAgo: averageHours });
+  const dated = items
+    .map((item) => item.validThrough)
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  const oldestHours = Math.max(
+    ...items.map(
+      (item) => item.freshnessHoursAgo ?? (item.freshnessDaysAgo ?? 0) * 24,
+    ),
+  );
+  const newestVerify = items
+    .map((item) => item.lastVerifiedHoursAgo)
+    .filter((value): value is number => value !== undefined);
+  return formatIngredientPriceAge({
+    freshnessHoursAgo: oldestHours,
+    validThrough: dated[0],
+    lastVerifiedHoursAgo:
+      newestVerify.length > 0 ? Math.min(...newestVerify) : undefined,
+  });
 }
 
 function roundCurrency(value: number) {
@@ -127,6 +187,8 @@ export function buildNearbySaleIngredientChoices(input: {
       priceSource: observation.priceSource,
       freshnessDaysAgo: observation.freshnessDaysAgo,
       freshnessHoursAgo: observation.freshnessHoursAgo,
+      validThrough: observation.validThrough,
+      lastVerifiedHoursAgo: observation.lastVerifiedHoursAgo,
       trustLabel: resolveTrustLabel(observation),
     };
 
@@ -160,6 +222,8 @@ export function buildNearbySaleIngredientChoices(input: {
       saleLabel: sortedOffers.find((offer) => offer.saleLabel)?.saleLabel,
       trustLabel: primaryOffer.trustLabel,
       freshnessHoursAgo,
+      validThrough: primaryOffer.validThrough,
+      lastVerifiedHoursAgo: primaryOffer.lastVerifiedHoursAgo,
       offers: sortedOffers,
     });
   }

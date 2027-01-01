@@ -8,7 +8,12 @@ import { listDiscoveredChainsWithoutSaleSource } from "@/lib/chain-registry-ensu
 import { listSurroundingZipCodes } from "@/lib/owner/surrounding-zips";
 import { fetchCloudflareMorning } from "@/lib/owner/cloudflare-morning-client";
 import { postMorningDiscord } from "@/lib/owner/morning-discord";
-import { logMorningChainPriceFailure, loadMorningChainPriceFacts } from "@/lib/owner/morning-chain-prices";
+import {
+  logMorningChainPriceFailure,
+  loadMorningChainPriceFacts,
+  loadUnchangedWeeklyAdSummary,
+} from "@/lib/owner/morning-chain-prices";
+import { formatBusinessCalendarDate } from "@/lib/business-time-zone";
 import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import {
   isMissingSameAdSchema,
@@ -250,6 +255,11 @@ export async function runMorningReport(): Promise<void> {
     priorCoverageDropNames = undefined;
     priorThinPageNames = undefined;
   }
+  const unchangedAds = await loadUnchangedWeeklyAdSummary();
+  const unchangedAdLine =
+    unchangedAds && unchangedAds.since
+      ? `${unchangedAds.chainCount} chains' ads unchanged since ${formatBusinessCalendarDate(unchangedAds.since, readBusinessTimeZone())}`
+      : undefined;
   const cloudflare = await fetchCloudflareMorning();
   const recipeImportFailed = recipeImportDidNotFinish(nightJobs);
   const recipeImportNeedsYouAfter = readRecipeImportNeedsYouMornings();
@@ -384,6 +394,7 @@ export async function runMorningReport(): Promise<void> {
     ...(chainPriceLoadFailedNames
       ? { chainPriceLoadFailedNames }
       : {}),
+    ...(unchangedAdLine ? { unchangedAdLine } : {}),
     ...(chainPrices
       ? {
           chainPrices,

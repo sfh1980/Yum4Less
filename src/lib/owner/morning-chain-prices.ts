@@ -362,3 +362,38 @@ async function listAdmittedChains(
 export function logMorningChainPriceFailure(error: unknown) {
   logServerError("morning-report.chain-prices", error);
 }
+
+/** Chains whose flyer was seen again without rewriting the first observation. */
+export async function loadUnchangedWeeklyAdSummary(): Promise<{
+  chainCount: number;
+  since: Date | null;
+} | null> {
+  try {
+    const result = await getDbPool().query<{
+      chain_count: string | number;
+      since: Date | null;
+    }>(
+      `
+        select
+          count(distinct source_name)::int as chain_count,
+          min(observed_at) as since
+        from price_observations
+        where in_stock = true
+          and (${RANKED_PRICE_SOURCE_SQL_FILTER})
+          and last_verified_at >= now() - interval '24 hours'
+          and observed_at < now() - interval '24 hours'
+      `,
+    );
+    const chainCount = Number(result.rows[0]?.chain_count ?? 0);
+    if (chainCount <= 0) {
+      return null;
+    }
+    return {
+      chainCount,
+      since: result.rows[0]?.since ?? null,
+    };
+  } catch (error) {
+    logServerError("morning-report.unchanged-ads", error);
+    return null;
+  }
+}

@@ -15,6 +15,10 @@ vi.mock("@/lib/db", () => ({
     ),
 }));
 
+vi.mock("@/lib/runtime-timeout-settings", () => ({
+  loadRuntimeTimeoutSettings: vi.fn(async () => undefined),
+}));
+
 import {
   getMarketDataSnapshot,
   getMarketPricingContext,
@@ -234,7 +238,7 @@ describe("getMarketDataSnapshot", () => {
     );
     expect(queryMock).toHaveBeenCalledWith(
       expect.stringContaining(
-        "observed_at >= now() - interval '24 hours'",
+        "coalesce(last_verified_at, observed_at) >= now() - interval '24 hours'",
       ),
     );
   });

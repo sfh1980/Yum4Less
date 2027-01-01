@@ -80,10 +80,13 @@ export function DealsPanel({
       ) : (
         <ul className="deals-list">
           {choices.map((choice) => {
+            const primaryOffer = choice.offers[0];
             const priceAgeLabel = formatIngredientPriceAge({
               freshnessHoursAgo: choice.freshnessHoursAgo,
+              validThrough: choice.validThrough ?? primaryOffer?.validThrough,
+              lastVerifiedHoursAgo:
+                choice.lastVerifiedHoursAgo ?? primaryOffer?.lastVerifiedHoursAgo,
             });
-            const primaryOffer = choice.offers[0];
             const visibleSaleLabel = shopperVisibleSaleLabel(
               choice.saleLabel ?? primaryOffer?.saleLabel,
               primaryOffer?.storeName ?? "",

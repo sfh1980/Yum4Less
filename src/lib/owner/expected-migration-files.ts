@@ -64,4 +64,5 @@ export const EXPECTED_MIGRATION_FILENAMES = [
   "057_same_ad_rotation.sql",
   "058_same_ad_rotation_started.sql",
   "059_runtime_timeout_settings.sql",
+  "060_shopper_statement_timeout.sql",
 ] as const;

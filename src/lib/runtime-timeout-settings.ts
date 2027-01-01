@@ -11,7 +11,7 @@ export type RuntimeTimeoutSettings = {
 };
 
 export const RUNTIME_TIMEOUT_DEFAULTS: RuntimeTimeoutSettings = {
-  shopperStatementTimeoutMs: 5000,
+  shopperStatementTimeoutMs: 12000,
   shopperIdleInTransactionMs: 5000,
   ingestStatementTimeoutMs: 60000,
   ingestIdleInTransactionMs: 60000,

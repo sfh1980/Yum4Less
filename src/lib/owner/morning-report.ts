@@ -1033,6 +1033,8 @@ export type MorningReportInput = {
    * must not fall back to "Prices are from the last day."
    */
   chainPriceLoadFailedNames?: readonly string[];
+  /** Info line when some chains re-saw the same flyer without new prices. */
+  unchangedAdLine?: string;
   /**
    * Exception names from the previous morning note.
    * Null means that note does not exist.
@@ -1143,6 +1145,9 @@ export function composeMorningReport(input: MorningReportInput): {
         ? "Prices are from the last day."
         : "Prices are not from the last day.",
     );
+  }
+  if (input.unchangedAdLine?.trim()) {
+    lines.push(input.unchangedAdLine.trim());
   }
 
   for (const line of input.adGroupLines ?? []) {

@@ -32,6 +32,8 @@ type PickerRow = {
   saleLabel?: string;
   freshnessHoursAgo?: number;
   freshnessDaysAgo: number;
+  validThrough?: string;
+  lastVerifiedHoursAgo?: number;
   priceSource?: string;
   category: IngredientCategory | null;
 };
@@ -70,6 +72,9 @@ function buildPickerRows(choices: SaleIngredientChoice[]): PickerRow[] {
       saleLabel: offer.saleLabel ?? choice.saleLabel,
       freshnessHoursAgo: offer.freshnessHoursAgo ?? choice.freshnessHoursAgo,
       freshnessDaysAgo: offer.freshnessDaysAgo,
+      validThrough: offer.validThrough ?? choice.validThrough,
+      lastVerifiedHoursAgo:
+        offer.lastVerifiedHoursAgo ?? choice.lastVerifiedHoursAgo,
       priceSource: offer.priceSource,
       category,
     }));
@@ -256,6 +261,8 @@ function renderRow(
   const checked = selectedIngredientIds.includes(row.ingredientId);
   const priceAgeLabel = formatIngredientPriceAge({
     freshnessHoursAgo: row.freshnessHoursAgo,
+    validThrough: row.validThrough,
+    lastVerifiedHoursAgo: row.lastVerifiedHoursAgo,
   });
   const visibleSaleLabel = shopperVisibleSaleLabel(row.saleLabel, row.storeName);
   const priceLabel = formatShopperPriceWording(

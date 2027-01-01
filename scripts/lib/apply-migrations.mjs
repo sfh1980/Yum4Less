@@ -397,6 +397,15 @@ export function migrationEffectPresent(version, db) {
           ),
         ) === 1
       );
+    case "060":
+      return (
+        db.tableExists("runtime_timeout_settings") &&
+        Number(
+          db.queryScalar(
+            `select shopper_statement_timeout_ms from runtime_timeout_settings where id = 'default'`,
+          ),
+        ) >= 12000
+      );
     case "037":
       // Table columns alone are not enough: a failed view rebuild can leave
       // address_line on stores while store_coverage still omits it.

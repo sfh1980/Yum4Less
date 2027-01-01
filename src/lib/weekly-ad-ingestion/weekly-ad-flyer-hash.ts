@@ -268,8 +268,8 @@ export function shouldSkipUnchangedFlyerPersist(input: {
 
 /**
  * The unchanged-hash skip does not rewrite prices. last_verified_at records
- * that the same flyer was seen again. Shopper age and the 24-hour window
- * still use observed_at. observed_at stays.
+ * that the same flyer was seen again, so keep/purge still treat the row as
+ * seen. Shopper age still uses observed_at. observed_at stays.
  *
  * A later parsed end raises valid_through (greatest). A missing or earlier
  * end does not clear or shorten it. A row already past valid_through is left
