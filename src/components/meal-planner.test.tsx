@@ -297,7 +297,7 @@ describe("MealPlanner", () => {
         name: /Also include TheMealDB recipes that match my sale ingredients/i,
       }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Prices from ~24 hours ago/i)).toBeInTheDocument();
+    expect(screen.getByText(/Price first seen 1 day ago/i)).toBeInTheDocument();
     expect(screen.getByText(/Sale price — estimate only/i)).toBeInTheDocument();
     expect(screen.queryByText(/cheapest|best price|live price/i)).not.toBeInTheDocument();
   });

@@ -40,6 +40,8 @@ import type {
 import { tryDiscoveredChainFlyers } from "@/lib/weekly-ad-ingestion/discovered-chain-flyer";
 import { rejectPendingReviewsMatchingJunk } from "@/lib/owner/ingredient-review-repository";
 import { purgeStaleRankedPriceObservations } from "@/lib/price-observation-writes";
+import { loadRuntimeTimeoutSettings } from "@/lib/runtime-timeout-settings";
+import { withChainTimeBudget } from "@/lib/weekly-ad-ingestion/weekly-ad-chain-budget";
 import { logServerError } from "@/lib/server-log";
 import { sanitizeWeeklyAdFailureReason } from "@/lib/weekly-ad-ingestion/weekly-ad-failure-reason";
 import { recordWeeklyAdRunStats } from "@/lib/weekly-ad-ingestion/weekly-ad-run-stats";
@@ -134,6 +136,7 @@ export async function runWeeklyAdIngestionForStores(input: {
     catalogIngredients: catalog.ingredients,
     extraSearchTermsByIngredientId: catalog.extraSearchTermsByIngredientId,
   };
+  const chainBudgetMs = (await loadRuntimeTimeoutSettings()).chainBudgetMs;
 
   if (input.persistToDatabase) {
     enforceFixtureIngestDatabasePolicy();
@@ -165,16 +168,19 @@ export async function runWeeklyAdIngestionForStores(input: {
           throw new Error(`No weekly-ad client for ${item.chain}.`);
         }
         const named = storesById.get(store.id) ?? store;
-        const result = await client.ingestWeeklyAd({
-          chain: item.chain,
-          storeId: named.id,
-          storeName: named.name,
-          zipCode: requireWeeklyAdZipCode(item.zipCode),
-          trackedIngredientIds,
-          ...catalogFields,
-        });
+        const chain = item.chain;
+        const result = await withChainTimeBudget(chain, chainBudgetMs, () =>
+          client.ingestWeeklyAd({
+            chain,
+            storeId: named.id,
+            storeName: named.name,
+            zipCode: requireWeeklyAdZipCode(item.zipCode),
+            trackedIngredientIds,
+            ...catalogFields,
+          }),
+        );
         result.offers = await expandUnmatchedWeeklyAdOffers({
-          chain: item.chain,
+          chain,
           offers: result.offers,
           catalog,
           persist: Boolean(input.persistToDatabase),
@@ -250,14 +256,16 @@ export async function runWeeklyAdIngestionForStores(input: {
       const krogerClient = getWeeklyAdIngestionClient("kroger");
       if (krogerClient) {
         const primaryStore = pickPrimaryKrogerStoreForWeeklyAdIngestList(krogerStores);
-        const result = await krogerClient.ingestWeeklyAd({
-          chain: "kroger",
-          storeId: primaryStore.id,
-          storeName: primaryStore.name,
-          zipCode,
-          trackedIngredientIds,
-          ...catalogFields,
-        });
+        const result = await withChainTimeBudget("kroger", chainBudgetMs, () =>
+          krogerClient.ingestWeeklyAd({
+            chain: "kroger",
+            storeId: primaryStore.id,
+            storeName: primaryStore.name,
+            zipCode,
+            trackedIngredientIds,
+            ...catalogFields,
+          }),
+        );
         result.offers = await expandUnmatchedWeeklyAdOffers({
           chain: "kroger",
           offers: result.offers,
@@ -313,14 +321,16 @@ export async function runWeeklyAdIngestionForStores(input: {
     const summaryStart = syncSummaries.length;
     try {
       const primaryStore = pickPrimaryWeeklyAdIngestStoreForChain(chainStores);
-      const result = await client.ingestWeeklyAd({
-        chain,
-        storeId: primaryStore.id,
-        storeName: primaryStore.name,
-        zipCode,
-        trackedIngredientIds,
-        ...catalogFields,
-      });
+      const result = await withChainTimeBudget(chain, chainBudgetMs, () =>
+        client.ingestWeeklyAd({
+          chain,
+          storeId: primaryStore.id,
+          storeName: primaryStore.name,
+          zipCode,
+          trackedIngredientIds,
+          ...catalogFields,
+        }),
+      );
       result.offers = await expandUnmatchedWeeklyAdOffers({
         chain,
         offers: result.offers,

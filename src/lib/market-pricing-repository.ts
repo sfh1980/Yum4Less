@@ -26,13 +26,17 @@ function rankedPriceObservationsSql(windowSql: string): string {
     last_verified_at,
     valid_through,
     ${RANKED_PRICE_SOURCE_TIER_SQL} as source_tier,
-    greatest(0, floor(extract(epoch from (now() - coalesce(last_verified_at, observed_at))) / 3600))::int as freshness_hours_ago,
-    greatest(0, round(extract(epoch from (now() - observed_at)) / 86400))::int as freshness_days_ago
+    greatest(0, floor(extract(epoch from (now() - observed_at)) / 3600))::int as freshness_hours_ago,
+    greatest(0, round(extract(epoch from (now() - observed_at)) / 86400))::int as freshness_days_ago,
+    case
+      when last_verified_at is null then null
+      else greatest(0, floor(extract(epoch from (now() - last_verified_at)) / 3600))::int
+    end as last_verified_hours_ago
   from price_observations
   where (${RANKED_PRICE_SOURCE_SQL_FILTER})
     and ${windowSql}
     and ${rankedPriceVisibilitySql()}
-  order by store_id, ingredient_id, source_tier asc, coalesce(last_verified_at, observed_at) desc, confidence_score desc nulls last, observed_at desc
+  order by store_id, ingredient_id, source_tier asc, observed_at desc, confidence_score desc nulls last
 `;
 }
 
@@ -80,6 +84,13 @@ function mapPriceObservationRow(row: PriceObservationRow): CatalogPriceObservati
     saleLabel: row.sale_label ?? undefined,
     freshnessDaysAgo: row.freshness_days_ago,
     freshnessHoursAgo: row.freshness_hours_ago,
+    ...(row.valid_through
+      ? { validThrough: row.valid_through.toISOString() }
+      : {}),
+    ...(row.last_verified_hours_ago === null ||
+    row.last_verified_hours_ago === undefined
+      ? {}
+      : { lastVerifiedHoursAgo: row.last_verified_hours_ago }),
     inStock: row.in_stock,
     priceSource: row.source_name ?? undefined,
     priceSourceKind: getRankedPriceSourceKind(row.source_name ?? undefined),
@@ -103,6 +114,7 @@ export type PipelinePriceObservationRow = {
   valid_through: Date | null;
   freshness_hours_ago: number;
   freshness_days_ago: number;
+  last_verified_hours_ago: number | null;
 };
 
 type PriceObservationRow = {
@@ -119,4 +131,5 @@ type PriceObservationRow = {
   source_tier: number;
   freshness_hours_ago: number;
   freshness_days_ago: number;
+  last_verified_hours_ago: number | null;
 };

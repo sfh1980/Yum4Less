@@ -71,6 +71,7 @@ import { readWeeklyAdThinPageChains } from "@/lib/weekly-ad-ingestion/weekly-ad-
 import { formatWeeklyAdSettingsLine } from "@/lib/weekly-ad-ingestion/weekly-ad-settings";
 
 loadEnvLocal();
+process.env.YUM4LESS_DB_POOL = "ingest";
 
 async function main() {
   readBusinessTimeZone();
@@ -84,14 +85,25 @@ async function main() {
       "postgresql://postgres:postgres@localhost:5433/yum4less_dev";
   }
 
+  const { loadRuntimeTimeoutSettings } = await import(
+    "@/lib/runtime-timeout-settings"
+  );
+  const timeouts = await loadRuntimeTimeoutSettings();
   const ingestLock = await acquireWeeklyAdIngestLock({
     connectionString: process.env.DATABASE_URL,
     wait: !retryStale,
+    waitTimeoutMs: timeouts.ingestLockWaitMs,
   });
   if (!ingestLock.acquired) {
-    console.log(
-      "[weekly-ad-retry] skipped; a weekly-ad ingest is already running.",
-    );
+    if (ingestLock.reason === "timeout") {
+      console.log(
+        "[weekly-ad] lock wait timed out; another weekly-ad ingest is still running. The next worker can retry.",
+      );
+    } else {
+      console.log(
+        "[weekly-ad-retry] skipped; a weekly-ad ingest is already running.",
+      );
+    }
     process.exit(0);
   }
 

@@ -6,6 +6,17 @@ const { getDbPool } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   getDbPool,
+  isStatementTimeoutError: (error: unknown) =>
+    Boolean(
+      error &&
+        typeof error === "object" &&
+        "code" in error &&
+        String((error as { code: unknown }).code) === "57014",
+    ),
+}));
+
+vi.mock("@/lib/runtime-timeout-settings", () => ({
+  loadRuntimeTimeoutSettings: vi.fn(async () => undefined),
 }));
 
 import {

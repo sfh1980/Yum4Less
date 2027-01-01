@@ -160,6 +160,8 @@ export type ShoppingPlanItem = {
   pantryNote?: string;
   freshnessDaysAgo?: number;
   freshnessHoursAgo?: number;
+  validThrough?: string;
+  lastVerifiedHoursAgo?: number;
   saleLabel?: string;
   priceSource?: string;
   priceSourceKind?: "official-online" | "weekly-ad" | "sample" | "unknown";

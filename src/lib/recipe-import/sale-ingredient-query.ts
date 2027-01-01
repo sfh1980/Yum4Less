@@ -2,7 +2,7 @@ import { loadInScopeStoreIds } from "@/lib/active-zip-scope";
 import { getDbPool } from "@/lib/db";
 import { MIN_WEEKLY_AD_MATCH_CONFIDENCE } from "@/lib/weekly-ad-ingestion/weekly-ad-ingredient-matching";
 import {
-  RANKED_PRICE_CACHE_AGE_SQL_FILTER,
+  rankedPriceVisibilitySql,
   rankedPriceWindowSql,
 } from "@/lib/ranked-price-cache-policy";
 
@@ -22,10 +22,10 @@ export async function getOnSaleCatalogIngredientIds(): Promise<OnSaleIngredientR
     .replaceAll("observed_at", "po.observed_at")
     .replaceAll("valid_through", "po.valid_through")
     .replaceAll("valid_from", "po.valid_from");
-  const ageSql = RANKED_PRICE_CACHE_AGE_SQL_FILTER.replaceAll(
-    "last_verified_at",
-    "po.last_verified_at",
-  ).replaceAll("observed_at", "po.observed_at");
+  const visibilitySql = rankedPriceVisibilitySql()
+    .replaceAll("last_verified_at", "po.last_verified_at")
+    .replaceAll("observed_at", "po.observed_at")
+    .replaceAll("valid_through", "po.valid_through");
   const result = await pool.query<{ ingredient_id: string; name: string }>(
     `
       select distinct on (po.ingredient_id)
@@ -38,7 +38,7 @@ export async function getOnSaleCatalogIngredientIds(): Promise<OnSaleIngredientR
         and s.id = any($2::text[])
         and po.sale_label is not null
         and ${windowSql}
-        and ${ageSql}
+        and ${visibilitySql}
         and coalesce(po.confidence_score, 0) >= $1
       order by po.ingredient_id, po.observed_at desc
     `,

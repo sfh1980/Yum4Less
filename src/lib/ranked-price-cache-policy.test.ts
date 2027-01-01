@@ -32,10 +32,10 @@ describe("ranked-price-cache-policy", () => {
     expect(isWithinRankedPriceCache(observedAt)).toBe(false);
   });
 
-  it("prefers last_verified_at when present", () => {
+  it("ignores last_verified_at when judging shopper cache age", () => {
     const observedAt = new Date(Date.now() - 48 * 3_600_000);
     const lastVerifiedAt = new Date(Date.now() - 2 * 3_600_000);
-    expect(isWithinRankedPriceCache(observedAt, lastVerifiedAt)).toBe(true);
+    expect(isWithinRankedPriceCache(observedAt, lastVerifiedAt)).toBe(false);
   });
 
   it("builds cache-miss copy that mentions the daily schedule", () => {
@@ -162,6 +162,7 @@ describe("ranked-price-cache-policy", () => {
     const sql = rankedPriceVisibilitySql({ NODE_ENV: "test" });
     expect(sql).toContain("valid_through is null");
     expect(sql).toContain("valid_through is not null");
+    expect(sql).toContain("coalesce(last_verified_at, observed_at)");
     expect(sql).toContain("interval '24 hours'");
     expect(sql).toContain("valid_through >= now()");
     expect(sql).toContain("interval '3 days'");

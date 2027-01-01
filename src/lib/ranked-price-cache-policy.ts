@@ -6,8 +6,18 @@ export const RANKED_PRICE_CACHE_TTL_HOURS = 24;
 export const RANKED_PRICE_CACHE_TTL_MINUTES =
   RANKED_PRICE_CACHE_TTL_HOURS * 60;
 
-/** SQL fragment: a row was seen inside the 24-hour cache window. */
-export const RANKED_PRICE_CACHE_AGE_SQL_FILTER = `coalesce(last_verified_at, observed_at) >= now() - interval '${RANKED_PRICE_CACHE_TTL_HOURS} hours'`;
+/**
+ * Last time this row was seen. A new row has only observed_at.
+ * Unchanged flyers bump last_verified_at and leave observed_at alone.
+ */
+export const RANKED_PRICE_LAST_SEEN_SQL =
+  "coalesce(last_verified_at, observed_at)";
+
+/**
+ * SQL fragment: the row was re-seen inside the 24-hour window.
+ * Shopper-facing age still uses observed_at, not this stamp.
+ */
+export const RANKED_PRICE_CACHE_AGE_SQL_FILTER = `${RANKED_PRICE_LAST_SEEN_SQL} >= now() - interval '${RANKED_PRICE_CACHE_TTL_HOURS} hours'`;
 
 /**
  * How long a row with a printed end still in the future stays after a search
@@ -32,10 +42,11 @@ export function readKeepDatedSaleUnseenDays(
 }
 
 /**
- * Shopper-visible age rule, shared by the opening purge, ranked reads, and
- * the morning note.
+ * Keep, purge, and ranked-read rule, shared by the opening purge, ranked
+ * reads, and the morning note.
  * A printed end still in the future stays for N days since last seen.
- * A row with no printed end stays for 24 hours.
+ * A row with no printed end stays for 24 hours since last seen.
+ * Last seen is last_verified_at, or observed_at when the row is new.
  * An ended row matches neither branch.
  * The dated branch starts with `valid_through is not null`. Without that,
  * `valid_through >= now()` is null for an undated row, and a purge of
@@ -54,7 +65,7 @@ export function rankedPriceVisibilitySql(
     or (
       valid_through is not null
       and valid_through >= now()
-      and coalesce(last_verified_at, observed_at) >= now() - interval '${days} days'
+      and ${RANKED_PRICE_LAST_SEEN_SQL} >= now() - interval '${days} days'
     )
   )`;
 }
@@ -130,12 +141,12 @@ export async function rankedPriceWindowSql(pool: Pick<Pool, "query">): Promise<s
 
 export type ProviderDataReadMode = "cache-only" | "live-allowed";
 
+/** Shopper cache age uses the first observation, not a later re-see stamp. */
 export function isWithinRankedPriceCache(
   observedAt: Date,
-  lastVerifiedAt?: Date | null,
+  _lastVerifiedAt?: Date | null,
 ): boolean {
-  const reference = lastVerifiedAt ?? observedAt;
-  const ageMs = Date.now() - reference.getTime();
+  const ageMs = Date.now() - observedAt.getTime();
   return ageMs <= RANKED_PRICE_CACHE_TTL_HOURS * 3_600_000;
 }
 

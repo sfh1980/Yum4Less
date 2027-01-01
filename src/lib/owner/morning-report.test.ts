@@ -67,6 +67,14 @@ const quiet = {
 };
 
 describe("morning report", () => {
+  it("adds an info line when some chains re-saw the same flyer", () => {
+    const note = composeMorningReport({
+      ...quiet,
+      unchangedAdLine: "2 chains' ads unchanged since 2026-12-28",
+    });
+    expect(note.body).toContain("2 chains' ads unchanged since 2026-12-28");
+  });
+
   it("says a new chain is not priced yet and does not count it as a failed chain", () => {
     expect(
       newChainGraduationSentence({
@@ -398,6 +406,19 @@ describe("morning report", () => {
     expect(bad.body).toContain("add skipped: last night did not finish.");
     expect(bad.body).toContain("Prices are not from the last day.");
     expect(bad.body.endsWith("Needs you.")).toBe(true);
+  });
+
+  it("names a failed chain-price load and does not say prices are from the last day", () => {
+    const failed = composeMorningReport({
+      ...quiet,
+      pricesFresh: true,
+      chainPriceLoadFailedNames: ["Kroger", "Aldi"],
+    });
+    expect(failed.body).toContain("Kroger couldn't load.");
+    expect(failed.body).toContain("Aldi couldn't load.");
+    expect(failed.body).not.toContain("Prices are from the last day.");
+    expect(failed.needsAttention).toBe(true);
+    expect(failed.body.endsWith("Needs you.")).toBe(true);
   });
 
   it("puts the failing step and audit advisory on the code-tests line", () => {

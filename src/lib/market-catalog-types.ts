@@ -53,6 +53,10 @@ export type CatalogPriceObservation = {
   saleLabel?: string;
   freshnessDaysAgo: number;
   freshnessHoursAgo?: number;
+  /** Printed sale end, when the ad listed one. */
+  validThrough?: string;
+  /** Hours since the same flyer was last seen again. */
+  lastVerifiedHoursAgo?: number;
   inStock: boolean;
   priceSource?: string;
   priceSourceKind?: "official-online" | "weekly-ad" | "sample" | "unknown";

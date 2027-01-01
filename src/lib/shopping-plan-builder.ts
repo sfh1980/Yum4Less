@@ -198,6 +198,8 @@ function toShoppingPlanItem(
     price: observation.price,
     freshnessDaysAgo: observation.freshnessDaysAgo,
     freshnessHoursAgo: observation.freshnessHoursAgo,
+    validThrough: observation.validThrough,
+    lastVerifiedHoursAgo: observation.lastVerifiedHoursAgo,
     saleLabel: observation.saleLabel,
     priceSource: observation.priceSource,
     priceSourceKind:

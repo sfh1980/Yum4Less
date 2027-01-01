@@ -8,7 +8,13 @@ import { listDiscoveredChainsWithoutSaleSource } from "@/lib/chain-registry-ensu
 import { listSurroundingZipCodes } from "@/lib/owner/surrounding-zips";
 import { fetchCloudflareMorning } from "@/lib/owner/cloudflare-morning-client";
 import { postMorningDiscord } from "@/lib/owner/morning-discord";
-import { logMorningChainPriceFailure, loadMorningChainPriceFacts } from "@/lib/owner/morning-chain-prices";
+import {
+  logMorningChainPriceFailure,
+  loadMorningChainPriceFacts,
+  loadUnchangedWeeklyAdSummary,
+} from "@/lib/owner/morning-chain-prices";
+import { formatBusinessCalendarDate } from "@/lib/business-time-zone";
+import { listChainRegistry } from "@/lib/owner/store-coverage-repository";
 import {
   isMissingSameAdSchema,
   loadLatestSameAdReport,
@@ -69,6 +75,7 @@ import { isOsmOverpassDisabled } from "@/lib/osm-food-retail-discovery";
 import { readRecipeImportNeedsYouMornings } from "@/lib/recipe-import/themealdb-settings";
 
 loadEnvLocal();
+process.env.YUM4LESS_DB_POOL = "ingest";
 
 const APP_ORIGIN =
   process.env.YUM4LESS_MORNING_APP_ORIGIN?.trim() || "http://yum4less-app:3000";
@@ -201,6 +208,7 @@ export async function runMorningReport(): Promise<void> {
     () => [],
   );
   let chainPrices: MorningChainPriceFact[] | undefined;
+  let chainPriceLoadFailedNames: string[] | undefined;
   let priorChainPriceExceptions: string[] | null | undefined;
   let previousRowsPerStore: Record<string, number> | null | undefined;
   let previousMorningRowsPerStore: Record<string, number> | null | undefined;
@@ -236,6 +244,7 @@ export async function runMorningReport(): Promise<void> {
     priorThinPageNames = priorNote ? thinPageNamesInNote(priorNote.body) : null;
   } catch (error) {
     logMorningChainPriceFailure(error);
+    chainPriceLoadFailedNames = await listChainDisplayNamesForMorningLoadFailure();
     chainPrices = undefined;
     priorChainPriceExceptions = undefined;
     previousRowsPerStore = undefined;
@@ -246,6 +255,11 @@ export async function runMorningReport(): Promise<void> {
     priorCoverageDropNames = undefined;
     priorThinPageNames = undefined;
   }
+  const unchangedAds = await loadUnchangedWeeklyAdSummary();
+  const unchangedAdLine =
+    unchangedAds && unchangedAds.since
+      ? `${unchangedAds.chainCount} chains' ads unchanged since ${formatBusinessCalendarDate(unchangedAds.since, readBusinessTimeZone())}`
+      : undefined;
   const cloudflare = await fetchCloudflareMorning();
   const recipeImportFailed = recipeImportDidNotFinish(nightJobs);
   const recipeImportNeedsYouAfter = readRecipeImportNeedsYouMornings();
@@ -377,6 +391,10 @@ export async function runMorningReport(): Promise<void> {
     nearbyLeft,
     discordConfigured,
     chainsWithoutSaleSource,
+    ...(chainPriceLoadFailedNames
+      ? { chainPriceLoadFailedNames }
+      : {}),
+    ...(unchangedAdLine ? { unchangedAdLine } : {}),
     ...(chainPrices
       ? {
           chainPrices,
@@ -441,6 +459,19 @@ async function priorRecipeImportMisses(reportDate: string, limit: number): Promi
     cursor = previousMorningReportDate(cursor);
   }
   return countConsecutiveRecipeImportMisses(bodies);
+}
+
+async function listChainDisplayNamesForMorningLoadFailure(): Promise<string[]> {
+  try {
+    const registry = await listChainRegistry();
+    const names = registry
+      .filter((row) => row.shopperRanked)
+      .map((row) => row.displayName.trim())
+      .filter((name) => name.length > 0);
+    return names.length > 0 ? names : ["Chain prices"];
+  } catch {
+    return ["Chain prices"];
+  }
 }
 
 async function main() {

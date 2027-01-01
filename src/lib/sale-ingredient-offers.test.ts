@@ -58,9 +58,31 @@ describe("buildNearbySaleIngredientChoices", () => {
 
   it("derives freshness hours from days when hours metadata is absent", () => {
     expect(formatIngredientPriceAge({ freshnessDaysAgo: 1 })).toBe(
-      "Prices from ~24 hours ago",
+      "Price first seen 1 day ago",
     );
     expect(formatIngredientPriceAge({})).toBeUndefined();
+  });
+
+  it("does not call a re-seen price new", () => {
+    expect(
+      formatIngredientPriceAge({
+        freshnessHoursAgo: 120,
+        lastVerifiedHoursAgo: 0,
+      }),
+    ).toBe("Price first seen 5 days ago. Still in this week's ad");
+    expect(
+      formatIngredientPriceAge({
+        freshnessHoursAgo: 120,
+        lastVerifiedHoursAgo: 0,
+        validThrough: new Date(Date.now() + 3 * 24 * 3_600_000).toISOString(),
+      }),
+    ).toMatch(/^From this week's ad \(through .+\). Still in this week's ad$/);
+    expect(
+      formatIngredientPriceAge({
+        freshnessHoursAgo: 120,
+        lastVerifiedHoursAgo: 0,
+      }),
+    ).not.toMatch(/less than 1 hour/i);
   });
 
   it("averages shopping-plan freshness into a card-level data-age line", () => {
@@ -69,7 +91,7 @@ describe("buildNearbySaleIngredientChoices", () => {
         { freshnessHoursAgo: 20 },
         { freshnessHoursAgo: 28 },
       ]),
-    ).toBe("Prices from ~24 hours ago");
+    ).toBe("Price first seen 1 day ago");
   });
 
   it("only includes observations for stores passed in the nearby set", () => {

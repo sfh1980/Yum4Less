@@ -1,3 +1,5 @@
+import { isStatementTimeoutError } from "@/lib/db";
+import { loadRuntimeTimeoutSettings } from "@/lib/runtime-timeout-settings";
 import { logServerError } from "@/lib/server-log";
 import type {
   CatalogIngredient,
@@ -57,6 +59,7 @@ export async function getMarketPricingContext(): Promise<{
   source: MarketDataSource;
 } & MarketPricingContext> {
   try {
+    await loadRuntimeTimeoutSettings();
     const [stores, priceObservations] = await Promise.all([
       loadCatalogStores(),
       loadRankedPriceObservations(),
@@ -69,6 +72,9 @@ export async function getMarketPricingContext(): Promise<{
     };
   } catch (error) {
     logServerError("market-repository.getMarketPricingContext", error);
+    if (isStatementTimeoutError(error)) {
+      throw error;
+    }
     return {
       source: "unavailable",
       ...EMPTY_PRICING_CONTEXT,
@@ -80,6 +86,7 @@ export async function getRecipeCatalog(): Promise<{
   source: MarketDataSource;
 } & RecipeCatalog> {
   try {
+    await loadRuntimeTimeoutSettings();
     const recipes = await loadRecipeCatalog();
 
     return {
@@ -88,6 +95,9 @@ export async function getRecipeCatalog(): Promise<{
     };
   } catch (error) {
     logServerError("market-repository.getRecipeCatalog", error);
+    if (isStatementTimeoutError(error)) {
+      throw error;
+    }
     return {
       source: "unavailable",
       ...EMPTY_RECIPE_CATALOG,
@@ -100,6 +110,7 @@ export async function getMarketDataSnapshot(): Promise<{
   source: MarketDataSource;
 }> {
   try {
+    await loadRuntimeTimeoutSettings();
     const [stores, priceObservations, recipes, ingredients] = await Promise.all([
       loadCatalogStores(),
       loadRankedPriceObservations(),
@@ -118,6 +129,9 @@ export async function getMarketDataSnapshot(): Promise<{
     };
   } catch (error) {
     logServerError("market-repository.getMarketDataSnapshot", error);
+    if (isStatementTimeoutError(error)) {
+      throw error;
+    }
     return {
       source: "unavailable",
       snapshot: EMPTY_SNAPSHOT,
